@@ -1,0 +1,328 @@
+/**
+ * Database types for supabase-js, matching supabase/migrations.
+ * You can regenerate them later with:
+ *   npx supabase gen types typescript --project-id <project-ref> > src/lib/database.types.ts
+ */
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+export type ArticleStatus = "draft" | "pending_approval" | "approved" | "rejected" | "scheduled" | "published";
+export type ApprovalStatus = "not_submitted" | "pending" | "approved" | "rejected";
+export type ArticleKind = "news" | "guide" | "review" | "esports";
+export type Role = "user" | "admin" | "automation";
+export type CandidateStatus = "queued" | "processing" | "drafted" | "duplicate" | "needs_review" | "rejected" | "failed" | "expired";
+
+type ProfileRow = {
+  id: string;
+  email: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  role: Role;
+  created_at: string;
+};
+
+type CategoryRow = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  image_url: string | null;
+  is_active: boolean;
+  created_at: string;
+};
+
+type ArticleRow = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  featured_image: string | null;
+  image_alt: string | null;
+  image_info: Json | null;
+  category_id: string;
+  author_id: string | null;
+  article_type: ArticleKind;
+  seo_title: string | null;
+  meta_description: string | null;
+  status: ArticleStatus;
+  approval_status: ApprovalStatus;
+  rejection_reason: string | null;
+  tags: string[];
+  approved_by: string | null;
+  approved_at: string | null;
+  scheduled_at: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+type SourceRow = {
+  id: string;
+  article_id: string;
+  source_name: string;
+  source_url: string;
+  source_published_at: string | null;
+  created_at: string;
+};
+
+type RevisionRow = {
+  id: string;
+  article_id: string;
+  editor_id: string | null;
+  previous_title: string | null;
+  previous_content: string | null;
+  revision_note: string;
+  created_at: string;
+};
+
+type PublishLogRow = {
+  id: number;
+  article_id: string | null;
+  ran_at: string;
+  success: boolean;
+  error: string | null;
+  trigger_source: "cron" | "manual";
+};
+
+type PublishedArticleRow = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  featured_image: string | null;
+  article_type: ArticleKind;
+  seo_title: string | null;
+  meta_description: string | null;
+  published_at: string;
+  updated_at: string;
+  category_slug: string;
+  category_name: string;
+  author_name: string;
+  reading_minutes: number;
+  tags: string[];
+  image_alt: string | null;
+};
+
+type AutomationSettingsRow = { id: boolean; enabled: boolean; daily_limit: number; updated_at: string };
+
+type TrustedSourceRow = {
+  id: string;
+  name: string;
+  domain: string;
+  kind: "official" | "press";
+  is_active: boolean;
+  feed_url: string | null;
+  created_at: string;
+};
+
+type CandidateRow = {
+  id: string;
+  headline: string;
+  summary: string;
+  category_id: string;
+  source_url: string;
+  source_key: string;
+  source_name: string | null;
+  published_on: string | null;
+  queued_at: string;
+  duplicate_of: string | null;
+  progress: Json | null;
+  image_brief: Json | null;
+  image_error: string | null;
+  status: CandidateStatus;
+  reason: string | null;
+  verification: Json | null;
+  attempts: number;
+  locked_at: string | null;
+  article_id: string | null;
+  drafted_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type AutomationRunRow = {
+  id: string;
+  task: "research" | "process";
+  trigger_source: "cron" | "manual";
+  status: "running" | "ok" | "failed";
+  summary: string | null;
+  error: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  web_searches: number;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type AgentName = "research" | "verification" | "writing" | "image" | "duplicate" | "approval";
+
+type AutomationStepRow = {
+  id: string;
+  run_id: string | null;
+  agent: AgentName;
+  candidate_id: string | null;
+  article_id: string | null;
+  status: "running" | "ok" | "failed";
+  detail: string | null;
+  error: string | null;
+  retry_count: number;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type NotificationKind =
+  | "approval_needed"
+  | "automation_failed"
+  | "research_completed"
+  | "daily_report"
+  | "image_failed"
+  | "verification_failed"
+  | "duplicate_detected";
+
+type NotificationRow = {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string | null;
+  article_id: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      profiles: {
+        Row: ProfileRow;
+        Insert: never;
+        Update: Partial<Pick<ProfileRow, "display_name" | "avatar_url">>;
+        Relationships: [];
+      };
+      game_categories: {
+        Row: CategoryRow;
+        Insert: Omit<CategoryRow, "id" | "created_at" | "is_active"> & { id?: string; is_active?: boolean };
+        Update: Partial<Omit<CategoryRow, "id" | "created_at">>;
+        Relationships: [];
+      };
+      news_articles: {
+        Row: ArticleRow;
+        Insert: Pick<ArticleRow, "title" | "slug" | "category_id"> &
+          Partial<Pick<ArticleRow, "excerpt" | "content" | "featured_image" | "article_type" | "seo_title" | "meta_description" | "status" | "tags">>;
+        Update: Partial<Omit<ArticleRow, "id" | "created_at" | "author_id">>;
+        Relationships: [
+          { foreignKeyName: "news_articles_category_id_fkey"; columns: ["category_id"]; isOneToOne: false; referencedRelation: "game_categories"; referencedColumns: ["id"] },
+          { foreignKeyName: "news_articles_author_id_fkey"; columns: ["author_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "news_articles_approved_by_fkey"; columns: ["approved_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
+      };
+      article_sources: {
+        Row: SourceRow;
+        Insert: Pick<SourceRow, "article_id" | "source_name" | "source_url"> & { source_published_at?: string | null };
+        Update: Partial<Pick<SourceRow, "source_name" | "source_url" | "source_published_at">>;
+        Relationships: [
+          { foreignKeyName: "article_sources_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+      article_revisions: {
+        Row: RevisionRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "article_revisions_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+          { foreignKeyName: "article_revisions_editor_id_fkey"; columns: ["editor_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
+      };
+      publish_job_log: {
+        Row: PublishLogRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "publish_job_log_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+      automation_settings: {
+        Row: AutomationSettingsRow;
+        Insert: never;
+        Update: Partial<Pick<AutomationSettingsRow, "enabled" | "daily_limit" | "updated_at">>;
+        Relationships: [];
+      };
+      trusted_sources: {
+        Row: TrustedSourceRow;
+        Insert: Pick<TrustedSourceRow, "name" | "domain" | "kind"> & { feed_url?: string | null };
+        Update: Partial<Pick<TrustedSourceRow, "name" | "domain" | "kind" | "is_active" | "feed_url">>;
+        Relationships: [];
+      };
+      news_candidates: {
+        Row: CandidateRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "news_candidates_category_id_fkey"; columns: ["category_id"]; isOneToOne: false; referencedRelation: "game_categories"; referencedColumns: ["id"] },
+          { foreignKeyName: "news_candidates_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+      automation_runs: { Row: AutomationRunRow; Insert: never; Update: never; Relationships: [] };
+      automation_steps: {
+        Row: AutomationStepRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "automation_steps_candidate_id_fkey"; columns: ["candidate_id"]; isOneToOne: false; referencedRelation: "news_candidates"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_steps_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+      admin_notifications: {
+        Row: NotificationRow;
+        Insert: never;
+        Update: Pick<NotificationRow, "read_at">;
+        Relationships: [
+          { foreignKeyName: "admin_notifications_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+    };
+    Views: {
+      published_articles: { Row: PublishedArticleRow; Relationships: [] };
+    };
+    Functions: {
+      is_admin: { Args: Record<string, never>; Returns: boolean };
+      admin_run_publish_job: { Args: Record<string, never>; Returns: Json };
+      is_automation: { Args: Record<string, never>; Returns: boolean };
+      automation_start_run: { Args: { p_task: string; p_trigger: string }; Returns: string | null };
+      automation_finish_run: {
+        Args: {
+          p_id: string;
+          p_ok: boolean;
+          p_summary: string | null;
+          p_error: string | null;
+          p_input_tokens: number;
+          p_output_tokens: number;
+          p_web_searches: number;
+        };
+        Returns: undefined;
+      };
+      automation_add_candidate: {
+        Args: { p_headline: string; p_summary: string; p_category_id: string; p_source_url: string; p_source_key: string; p_source_name: string; p_published_on: string | null; p_duplicate_of: string | null };
+        Returns: boolean;
+      };
+      automation_claim_candidate: { Args: Record<string, never>; Returns: CandidateRow[] };
+      automation_close_candidate: { Args: { p_id: string; p_status: string; p_reason: string; p_verification: Json | null; p_duplicate_of: string | null }; Returns: undefined };
+      automation_save_progress: { Args: { p_id: string; p_progress: Json }; Returns: undefined };
+      automation_step_start: { Args: { p_run_id: string | null; p_agent: string; p_candidate_id: string | null; p_article_id: string | null; p_retry: number }; Returns: string };
+      automation_step_finish: { Args: { p_id: string; p_ok: boolean; p_detail: string | null; p_error: string | null; p_article_id: string | null }; Returns: undefined };
+      admin_requeue_candidate: { Args: { p_id: string }; Returns: boolean };
+      admin_dismiss_candidate: { Args: { p_id: string }; Returns: boolean };
+      automation_create_article: { Args: { p_candidate_id: string; p_article: Json; p_sources: Json; p_verification: Json; p_image_brief: Json; p_image_error: string | null }; Returns: string };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};
+
+export type Article = ArticleRow;
+export type Category = CategoryRow;
+export type Source = SourceRow;
+export type Revision = RevisionRow;
+export type PublishLog = PublishLogRow;
+export type PublishedArticle = PublishedArticleRow;

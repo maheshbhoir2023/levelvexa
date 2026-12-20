@@ -1,0 +1,81 @@
+# LevelVexa
+
+Premium gaming media website. Next.js 16 · TypeScript · Tailwind CSS 4 · Supabase (PostgreSQL, Auth, Storage).
+
+- **Phase 1:** public website (homepage, news, games, reviews, esports, community, store, info pages).
+- **Phase 2:** database, admin dashboard and editorial workflow. Every article needs explicit admin approval before it can be published or scheduled.
+- **Phase 3:** AI news automation: daily research at 8:00 AM IST, source and duplicate checks, AI drafts, original pictures, logs and approval notifications. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local   # fill in Supabase values (see docs/SUPABASE_SETUP.md)
+npm run dev                  # http://localhost:3000
+```
+
+Without Supabase variables the public site still runs and shows the labelled demo articles. In that case the admin area redirects to its login page with a "not configured" notice.
+
+| Script | Purpose |
+|--------|---------|
+| `npm run dev` | Development server |
+| `npm run build` / `npm start` | Production build / serve |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | Route types + TypeScript |
+| `npm run test:db` | Runs all migrations on an in-memory Postgres (PGlite) and tests RLS, workflow, scheduling, soft delete and storage policies |
+| `npm run test:news` | Tests the news feeds, dates, source checks, copying, duplicate detection and images |
+
+**Setup guide:** [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md). It covers migrations, the admin bootstrap, env vars, the test checklist and deployment.
+
+## Editorial workflow
+
+```
+DRAFT ──submit──▶ PENDING APPROVAL ──approve──▶ APPROVED ──publish now──▶ PUBLISHED
+  ▲                   │                            │                         │
+  │                reject (reason)             schedule (IST)            unpublish
+  └── return to draft ◀── REJECTED              ▼                           │
+                                            SCHEDULED ──pg_cron (1 min)──▶ PUBLISHED
+```
+
+- The **database** enforces the transitions with triggers, so the UI cannot be bypassed.
+- The public site reads only the `published_articles` view. It returns status `published`, `published_at <= now()` and rows that are not deleted.
+- Delete is a soft delete: Trash, then restore as a draft.
+- Every change is recorded in `article_revisions`.
+
+## News automation (Phase 3)
+
+```
+Research ▶ duplicate check ▶ source verification ▶ writing ▶ duplicate check ▶ picture ▶ PENDING APPROVAL ▶ admin
+```
+
+- Topics are the active categories: 10 games, PlayStation, Xbox, PC Gaming, Nintendo, Esports and general gaming updates.
+- It runs every day at 8:00 AM IST, or with **Run automation** in **Admin → AI News Automation**.
+- Stories that cannot be confirmed are marked **Needs review**. Duplicates are recorded and skipped.
+- Every step is logged (**Logs** tab). The robot account cannot approve, schedule or publish.
+- It needs a Claude API key and the robot's login. See [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md) and `.env.example`.
+
+## Security model
+
+- Row Level Security on every table. Admin rights come from `profiles.role`, which can only be changed in the Supabase Dashboard or SQL Editor.
+- No service-role key anywhere. The app uses only the publishable key.
+- `/admin/*` is protected three ways: `src/proxy.ts`, the server-side `requireAdmin()` check and RLS.
+- Article HTML is sanitized on save and again on render.
+
+## Structure
+
+```
+src/app/(site)/          Public pages (homepage, news, games, reviews, esports, store, info pages ...)
+src/app/admin/           Admin login, dashboard, article editor, workflow pages, categories, settings
+src/app/admin/actions.ts Server actions (auth, save, workflow, scheduler, categories)
+src/app/api/health/      Health check
+src/app/api/automation/  Endpoint for the daily schedule (protected by CRON_SECRET)
+src/lib/news/            News agents: research, checks, writing, images, pipeline
+src/components/          Public UI components
+src/components/admin/    Admin UI (sidebar, tables, editor, workflow dialogs, image upload)
+src/lib/                 Supabase clients, auth, data access, validation, sanitizing, IST helpers
+src/proxy.ts             Admin route guard
+supabase/migrations/     SQL migrations (run in order)
+scripts/test-db.mjs      Database test suite
+scripts/test-news.mjs    News automation test suite
+docs/SUPABASE_SETUP.md   Setup guide
+```
