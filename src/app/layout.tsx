@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Chakra_Petch, Inter } from "next/font/google";
 import "./globals.css";
 import { site } from "@/data/site";
+import { DEFAULT_IMAGE } from "@/lib/seo";
+import { adClient } from "@/lib/public-settings";
 
 const chakra = Chakra_Petch({
   variable: "--font-chakra",
@@ -27,9 +29,12 @@ export const metadata: Metadata = {
     title: `${site.name} | ${site.tagline}`,
     description: site.description,
     url: site.url,
+    images: [DEFAULT_IMAGE],
   },
   twitter: { card: "summary_large_image" },
-  alternates: { canonical: "/" },
+  // Proof of ownership for Google Search Console and AdSense. Empty until the settings exist.
+  verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
+  other: adClient() ? { "google-adsense-account": adClient()! } : undefined,
 };
 
 export const viewport: Viewport = {

@@ -907,5 +907,256 @@ await test("deleting a product keeps its clicks in the statistics", async () => 
   eq(await clicks(), n);
 });
 
+// ---------------------------------------------------------------------------
+console.log("\nGrowth (Phase 6)");
+const PRIVATE6 = ["marketing_campaigns", "revenue_entries", "social_media_accounts", "social_media_posts", "newsletter_subscribers", "newsletters", "newsletter_deliveries", "advertisement_placements", "seo_index_checks", "web_vitals", "growth_reports", "growth_recommendations"];
+let art6;
+const post6 = (platform, over = {}) => ({ platform, title: "T", body: "Caption", hashtags: ["gaming"], link_url: "https://levelvexa.com/news/a", ...over });
+const social = (id) => one(ADMIN, `select * from public.social_media_posts where id = '${id}'`);
+
+await test("RLS is on everywhere; visitors and members see no private growth data", async () => {
+  for (const t of PRIVATE6) {
+    eq((await one("postgres", `select relrowsecurity r from pg_class where oid = 'public.${t}'::regclass`)).r, true, t);
+    await rejects(q("anon", `select * from public.${t}`), /permission denied/);
+    eq((await q(USER, `select * from public.${t}`)).length, 0, t);
+  }
+});
+await test("the robot cannot read subscribers or income, nor write tables directly", async () => {
+  for (const t of ["newsletter_subscribers", "newsletter_deliveries", "revenue_entries", "marketing_campaigns"]) eq((await q(BOT, `select * from public.${t}`)).length, 0, t);
+  await rejects(q(BOT, `insert into public.newsletters (kind, subject) values ('weekly', 'Hello')`), /row-level security/);
+  eq((await q(BOT, `update public.social_media_accounts set use_api = true returning *`)).length, 0);
+});
+await test("internal functions cannot be called from outside", async () => {
+  for (const who of ["anon", USER])
+    for (const f of ["newsletter_recipients('weekly')", "social_due_posts()", "growth_due('growth')", "article_is_public(gen_random_uuid())"]) await rejects(q(who, `select public.${f}`), /permission denied/);
+  for (const f of ["growth_snapshot(current_date, current_date)", "newsletter_claim_batch(10)", "social_claim()", "admin_newsletter_stats()", "newsletter_subscribe('a@b.co', true, false, false, 'x', 'c')"]) {
+    await rejects(q("anon", `select public.${f}`), /permission denied/);
+    await rejects(q(USER, `select public.${f}`), /Not authorized/);
+  }
+});
+
+await test("social posts are possible only for published articles", async () => {
+  const draft = await newArticle(ADMIN, "social-draft");
+  await rejects(q(BOT, `select public.social_add_drafts('${draft.id}', $1, 'ai')`, [JSON.stringify([post6("x")])]), /published articles/);
+  art6 = (await newArticle(ADMIN, "social-live", "pending_approval")).id;
+  for (const s of ["approved", "published"]) await setStatus(ADMIN, art6, s);
+  eq((await one(BOT, `select public.social_add_drafts('${art6}', $1, 'ai') n`, [JSON.stringify(["x", "facebook", "instagram"].map((p) => post6(p)))])).n, 3);
+  eq((await one(BOT, `select public.social_add_drafts('${art6}', $1, 'ai') n`, [JSON.stringify([post6("x"), post6("pinterest")])])).n, 1, "no second post for one platform");
+});
+await test("only an admin approves; an approval belongs to one exact text", async () => {
+  const id = (await one(ADMIN, `select id from public.social_media_posts where platform = 'x'`)).id;
+  eq((await q(BOT, `update public.social_media_posts set status = 'approved' where id = '${id}' returning id`)).length, 0);
+  await rejects(q(ADMIN, `update public.social_media_posts set approved_at = now() where id = '${id}'`), /permission denied/);
+  await rejects(q(ADMIN, `update public.social_media_posts set status = 'published', external_url = 'https://x.com/a/status/1' where id = '${id}'`), /Approve the post first/);
+  await q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`);
+  eq((await social(id)).approved_by, ADMIN.id);
+  await q(ADMIN, `update public.social_media_posts set body = 'Changed' where id = '${id}'`);
+  eq([(await social(id)).status, (await social(id)).approved_at], ["draft", null]);
+});
+await test("the API is used only when switched on, and each post is handed out once", async () => {
+  const id = (await one(ADMIN, `select id from public.social_media_posts where platform = 'x'`)).id;
+  await q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`);
+  eq((await q(BOT, `select * from public.social_claim()`)).length, 0, "api is off");
+  await q(ADMIN, `update public.social_media_accounts set use_api = true where platform = 'x'`);
+  const c = await one(BOT, `select * from public.social_claim()`);
+  eq([c.id, c.slug], [id, "social-live"]);
+  eq((await q(BOT, `select * from public.social_claim()`)).length, 0);
+  await rejects(q(ADMIN, `update public.social_media_posts set status = 'draft' where id = '${id}'`), /being published now/);
+  await q(BOT, `select public.social_finish('${id}', 'retry', null, null, 'Rate limit')`);
+  const p = await social(id);
+  eq([p.status, p.attempts, p.next_try_at > new Date()], ["approved", 1, true]);
+  eq((await q(BOT, `select * from public.social_claim()`)).length, 0, "waits before the next try");
+  await db.exec(`update public.social_media_posts set next_try_at = null where id = '${id}'`);
+  await one(BOT, `select * from public.social_claim()`);
+  await q(BOT, `select public.social_finish('${id}', 'published', '99', 'https://x.com/i/status/99', null)`);
+  eq([(await social(id)).status, (await social(id)).published_via], ["published", "api"]);
+  await rejects(q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`), /already published/);
+  await rejects(q(ADMIN, `update public.social_media_posts set body = 'x' where id = '${id}'`), /cannot be changed/);
+});
+await test("publishing by hand needs the real link of the post", async () => {
+  const id = (await one(ADMIN, `select id from public.social_media_posts where platform = 'facebook'`)).id;
+  await q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`);
+  await rejects(q(ADMIN, `update public.social_media_posts set status = 'published' where id = '${id}'`), /link/);
+  await q(ADMIN, `update public.social_media_posts set status = 'published', external_url = 'https://www.facebook.com/p/1' where id = '${id}'`);
+  eq((await social(id)).published_via, "manual");
+});
+await test("a post with an unknown result is not sent again; withdrawn articles are not posted", async () => {
+  await q(ADMIN, `update public.social_media_accounts set use_api = true where platform = 'instagram'`);
+  const id = (await one(ADMIN, `select id from public.social_media_posts where platform = 'instagram'`)).id;
+  await q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`);
+  await one(BOT, `select * from public.social_claim()`);
+  await db.exec(`update public.social_media_posts set claimed_at = now() - interval '20 minutes' where id = '${id}'`);
+  eq((await q(BOT, `select * from public.social_claim()`)).length, 0);
+  eq((await social(id)).status, "failed");
+  await q(ADMIN, `update public.social_media_posts set status = 'approved' where id = '${id}'`);
+  await db.exec(`update public.news_articles set deleted_at = now() where id = '${art6}'`);
+  eq((await q(BOT, `select * from public.social_claim()`)).length, 0);
+  await db.exec(`update public.news_articles set deleted_at = null where id = '${art6}'`);
+  await rejects(q(ADMIN, `update public.social_media_accounts set use_api = true where platform = 'youtube'`), /api_chk/);
+});
+
+const join6 = (email, over = {}) => q(BOT, `select * from public.newsletter_subscribe($1, $2, $3, $4, 'home', 'I agree')`, [email, over.weekly ?? true, over.daily ?? false, over.deals ?? false]);
+const sub = (email) => one(ADMIN, `select * from public.newsletter_subscribers where email = '${email}'`);
+await test("double opt-in: active only with the secret from the email", async () => {
+  const [r] = await join6(" Player@Example.com ");
+  eq([(await sub("player@example.com")).status, r.confirm_token.length], ["pending", 64]);
+  eq((await one(ADMIN, `select count(*)::int n from public.newsletter_subscribers where encode(confirm_hash, 'hex') = '${r.confirm_token}'`)).n, 0, "the secret is stored only as a hash");
+  eq((await one("anon", `select public.newsletter_confirm('${"0".repeat(64)}') ok`)).ok, false);
+  eq((await one("anon", `select public.newsletter_confirm('${r.confirm_token}') ok`)).ok, true);
+  eq((await sub("player@example.com")).status, "active");
+  eq((await join6("player@example.com", { deals: true })).length, 0, "no second email");
+  eq((await sub("player@example.com")).deals, false, "a stranger cannot change the choices");
+});
+await test("confirmation links expire, and emails to one address are limited", async () => {
+  const [r] = await join6("late@example.com");
+  await db.exec(`update public.newsletter_subscribers set confirm_sent_at = now() - interval '49 hours' where email = 'late@example.com'`);
+  eq((await one("anon", `select public.newsletter_confirm('${r.confirm_token}') ok`)).ok, false);
+  for (let i = 0; i < 3; i++) eq((await join6("late@example.com")).length, 1);
+  eq((await join6("late@example.com")).length, 0);
+  await rejects(join6("not-an-email"), /email_check/);
+  await rejects(join6("a@b.co", { weekly: false }), /at least one/);
+});
+await test("preferences: only with the link, the address stays hidden, no silent reactivation", async () => {
+  const t = (await sub("player@example.com")).manage_token;
+  eq(await one("anon", `select * from public.newsletter_preferences('${t}')`), { email: "p***@example.com", status: "active", weekly: true, daily: false, deals: false });
+  eq((await q("anon", `select * from public.newsletter_preferences(gen_random_uuid())`)).length, 0);
+  eq((await one("anon", `select public.newsletter_save_preferences('${t}', true, true, true) ok`)).ok, true);
+  const [r] = await join6("gone@example.com");
+  await one("anon", `select public.newsletter_confirm('${r.confirm_token}')`);
+  const g = (await sub("gone@example.com")).manage_token;
+  await one("anon", `select public.newsletter_unsubscribe('${g}')`);
+  eq((await sub("gone@example.com")).status, "unsubscribed");
+  eq((await one("anon", `select public.newsletter_save_preferences('${g}', true, true, true) ok`)).ok, false);
+  eq((await one("anon", `select public.newsletter_confirm('${r.confirm_token}') ok`)).ok, false, "an old confirmation link is dead");
+});
+
+let letter;
+const html6 = "<p>Hi</p><a href='{{unsubscribe}}'>Unsubscribe</a>";
+const approve6 = (id, when = "now()") => q(ADMIN, `update public.newsletters set status = 'approved', html = $1, body_text = $1, scheduled_at = ${when} where id = '${id}'`, [html6]);
+await test("a newsletter needs an admin, the unsubscribe link and a postal address", async () => {
+  letter = (await one(BOT, `select public.newsletter_add_draft('weekly', current_date, 'Weekly news', '', '{}', now()) id`)).id;
+  eq((await one(BOT, `select public.newsletter_add_draft('weekly', current_date, 'Weekly news 2', '', '{}', now()) id`)).id, null, "one issue a day");
+  await rejects(approve6(letter), /postal address/);
+  await q(ADMIN, `update public.automation_settings set newsletter_address = 'LevelVexa, Test Street 1' where id`);
+  await rejects(q(ADMIN, `update public.newsletters set status = 'approved', html = 'x', body_text = 'x', scheduled_at = now() where id = '${letter}'`), /unsubscribe link/);
+  eq((await q(BOT, `update public.newsletters set status = 'approved' where id = '${letter}' returning id`)).length, 0);
+  await rejects(q(ADMIN, `update public.newsletters set status = 'sending' where id = '${letter}'`), /Not allowed/);
+  await approve6(letter);
+  await q(ADMIN, `update public.newsletters set subject = 'Another subject' where id = '${letter}'`);
+  const n = await one(ADMIN, `select status, html from public.newsletters where id = '${letter}'`);
+  eq(n, { status: "draft", html: null }, "a change needs a new approval");
+});
+const claim6 = async () => (await one(BOT, `select public.newsletter_claim_batch(1) b`)).b;
+await test("sending: only confirmed readers of this kind, each one once", async () => {
+  const [d] = await join6("daily@example.com", { weekly: false, daily: true });
+  await one("anon", `select public.newsletter_confirm('${d.confirm_token}')`);
+  const [s] = await join6("second@example.com");
+  await one("anon", `select public.newsletter_confirm('${s.confirm_token}')`);
+  await approve6(letter, "now() + interval '1 hour'");
+  eq(await claim6(), null, "not before its time");
+  await q(ADMIN, `update public.newsletters set scheduled_at = now() where id = '${letter}'`);
+  const a = await claim6();
+  eq([a.recipients.length, a.newsletter_id], [1, letter]);
+  await rejects(q(ADMIN, `update public.newsletters set subject = 'Too late' where id = '${letter}'`), /no longer be changed/);
+  await q(BOT, `select public.newsletter_finish_batch('${a.batch_id}', 'sent', $1, null)`, [JSON.stringify({ [a.recipients[0].id]: "re_1" })]);
+  const b = await claim6();
+  eq([a.recipients[0].email, b.recipients[0].email].sort(), ["player@example.com", "second@example.com"]);
+  // the answer of the email service was lost: the same group comes again with the same number
+  await db.exec(`update public.newsletter_deliveries set claimed_at = now() - interval '11 minutes' where batch_id = '${b.batch_id}'`);
+  const c = await claim6();
+  eq([c.batch_id, c.recipients[0].email], [b.batch_id, b.recipients[0].email]);
+  await q(BOT, `select public.newsletter_finish_batch('${c.batch_id}', 'sent', '{}', null)`);
+  eq(await claim6(), null);
+  eq((await one(ADMIN, `select status from public.newsletters where id = '${letter}'`)).status, "sent");
+  await rejects(q(ADMIN, `update public.newsletters set status = 'cancelled' where id = '${letter}'`), /already sent/);
+});
+await test("delivery reports, unsubscribes from an issue, bounces", async () => {
+  const p = await sub("player@example.com"), s = await sub("second@example.com");
+  for (const e of ["delivered", "opened", "clicked", "clicked"]) await q(BOT, `select public.newsletter_record_event('${letter}', '${p.id}', '${e}', now())`);
+  await q(BOT, `select public.newsletter_record_event('${letter}', '${s.id}', 'bounced', now())`);
+  await one("anon", `select public.newsletter_unsubscribe('${p.manage_token}', '${letter}')`);
+  const st = await one(ADMIN, `select * from public.admin_newsletter_stats()`);
+  eq([st.recipients, st.sent, st.delivered, st.opened, st.clicked, st.unsubscribed, st.bounced], [2, 2, 1, 1, 1, 1, 1]);
+  eq((await sub("second@example.com")).status, "bounced");
+  eq((await join6("second@example.com")).length, 0, "no more email to a dead mailbox");
+});
+await test("a person who leaves before their turn gets no email; a rejected group waits", async () => {
+  const [r] = await join6("leaver@example.com", { weekly: false, daily: true });
+  await one("anon", `select public.newsletter_confirm('${r.confirm_token}')`);
+  const id = (await one(ADMIN, `insert into public.newsletters (kind, subject) values ('daily', 'Daily news') returning id`)).id;
+  await approve6(id);
+  const a = await claim6();
+  await q(BOT, `select public.newsletter_finish_batch('${a.batch_id}', 'retry', null, 'Daily limit reached')`);
+  eq(await claim6(), null, "waits an hour");
+  for (const e of ["leaver@example.com", "daily@example.com"]) await one("anon", `select public.newsletter_unsubscribe('${(await sub(e)).manage_token}')`);
+  await db.exec(`update public.newsletters set next_try_at = null where id = '${id}'`);
+  eq(await claim6(), null);
+  eq((await one(ADMIN, `select count(*)::int n from public.newsletter_deliveries where newsletter_id = '${id}' and status = 'skipped'`)).n, 2);
+});
+
+await test("advertisements are off by default and need an ad unit", async () => {
+  eq((await q("anon", `select * from public.public_ads()`)).length, 0);
+  await rejects(q(ADMIN, `update public.advertisement_placements set enabled = true where key = 'footer'`), /slot_chk/);
+  await rejects(q(ADMIN, `update public.advertisement_placements set ad_slot = '<script>' where key = 'footer'`), /ad_slot_check/);
+  await q(ADMIN, `update public.advertisement_placements set enabled = true, ad_slot = '1234567890' where key = 'footer'`);
+  eq((await q("anon", `select * from public.public_ads()`)).length, 0, "main switch is off");
+  await q(ADMIN, `update public.automation_settings set ads_enabled = true where id`);
+  eq(await q("anon", `select key, ad_slot from public.public_ads()`), [{ key: "footer", ad_slot: "1234567890" }]);
+});
+await test("income: admin only, needs a reference, no double entry", async () => {
+  const add = (who, ref = "INV-001") => q(who, `insert into public.revenue_entries (kind, amount, currency, received_on, reference) values ('sponsorship', 5000, 'INR', current_date, '${ref}')`);
+  await rejects(add(USER), /row-level security/);
+  await rejects(add(ADMIN, ""), /reference_check/);
+  await add(ADMIN);
+  await rejects(add(ADMIN), /duplicate key/);
+});
+await test("campaigns: the approval is recorded by the database", async () => {
+  const c = await one(ADMIN, `insert into public.marketing_campaigns (name, kind, utm_campaign) values ('Winter', 'sponsorship', 'winter-26') returning *`);
+  await rejects(q(ADMIN, `update public.marketing_campaigns set approved_at = now() where id = '${c.id}'`), /permission denied/);
+  eq((await one(ADMIN, `update public.marketing_campaigns set status = 'approved' where id = '${c.id}' returning approved_by`)).approved_by, ADMIN.id);
+});
+await test("visitors see only the profile links of active social accounts", async () => {
+  await q(ADMIN, `update public.social_media_accounts set profile_url = 'https://' || platform || '.com/levelvexa', enabled = (platform <> 'pinterest') where platform in ('x', 'pinterest')`);
+  eq(await q("anon", `select * from public.public_social_profiles()`), [{ platform: "x", profile_url: "https://x.com/levelvexa" }]);
+});
+await test("the snapshot has totals only, no address", async () => {
+  const s = (await one(BOT, `select public.growth_snapshot(current_date - 1, current_date + 1) s`)).s;
+  eq([s.newsletter.sent, s.newsletter.clicked, s.income[0].amount, s.social.published.x], [2, 1, 5000, 1]);
+  eq(/@/.test(JSON.stringify(s)), false);
+});
+await test("recommendations need evidence and are not repeated; solved advice disappears", async () => {
+  const add = (fp, ev = `[{"label":"Clicks","value":"3","source":"Search Console"}]`) => one(BOT, `select public.growth_add_recommendation('seo', 'Title here', 'Detail', $1, 'rule', null, $2) ok`, [ev, fp]);
+  await rejects(add("a:0", "[]"), /evidence_check/);
+  eq([(await add("a:1")).ok, (await add("a:1")).ok, (await add("a:2")).ok], [true, false, true]);
+  await q(BOT, `select public.growth_close_solved('a:', array['a:2'])`);
+  eq((await q(ADMIN, `select fingerprint f from public.growth_recommendations`)).map((r) => r.f), ["a:2"]);
+  eq((await one(ADMIN, `update public.growth_recommendations set status = 'dismissed' returning decided_by`)).decided_by, ADMIN.id);
+  eq((await add("a:2")).ok, false, "dismissed advice does not come back");
+});
+await test("page speed values: checked, anonymous, readable only as totals", async () => {
+  for (const v of [1000, 2000, 3000, 4000]) await q("anon", `select public.record_web_vital('LCP', ${v}, '/news/a', true)`);
+  await q("anon", `select public.record_web_vital('LCP', 5, '/x?email=a@b.c', true)`);
+  await rejects(q("anon", `select public.record_web_vital('EVIL', 5, '/', true)`), /metric_check/);
+  eq(await one(ADMIN, `select metric, mobile, p75::int p, samples::int n from public.growth_web_vitals(7)`), { metric: "LCP", mobile: true, p: 3250, n: 4 });
+});
+await test("the daily job starts once a day and respects the switch", async () => {
+  await q(ADMIN, `update public.automation_settings set growth_time = '00:00' where id`);
+  const run = async (t = "cron") => (await one(BOT, `select public.growth_start_run('growth', '${t}') id`)).id;
+  const id = await run();
+  eq(typeof id, "string");
+  eq(await run("manual"), null, "one at a time");
+  await q(BOT, `select public.automation_finish_run('${id}', true, 'ok', null, 0, 0, 0)`);
+  eq(await run(), null, "done for today");
+  await db.exec(`delete from public.automation_runs where task = 'growth'`);
+  await q(ADMIN, `update public.automation_settings set growth_enabled = false where id`);
+  eq(await run(), null);
+  await rejects(q(USER, `select public.growth_start_run('growth', 'manual')`), /Not authorized/);
+});
+await test("old unconfirmed sign-ups are deleted, confirmed people stay", async () => {
+  await db.exec(`update public.newsletter_subscribers set confirm_sent_at = now() - interval '31 days'`);
+  await q(BOT, `select public.growth_cleanup()`);
+  eq([await sub("late@example.com"), (await sub("player@example.com")).status], [undefined, "unsubscribed"]);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 process.exit(failures.length ? 1 : 0);

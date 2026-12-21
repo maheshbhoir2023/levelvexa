@@ -1,12 +1,13 @@
+import AdSlot from "@/components/ads/AdSlot";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import Breadcrumbs from "@/components/Breadcrumbs";
 import Icon from "@/components/Icon";
 import DealButton from "@/components/store/DealButton";
 import { Price, ProductGrid, ProductImage, Stock } from "@/components/store/ProductCard";
 import { DemoBadge, SectionHeading } from "@/components/ui";
-import { site } from "@/data/site";
 import { AFFILIATE_DISCLOSURE, categoryExtras } from "@/data/store";
+import { pageMeta } from "@/lib/seo";
 import { getStore } from "@/lib/store/data";
 import { relatedProducts } from "@/lib/store/rules";
 
@@ -25,9 +26,7 @@ export async function generateMetadata({ params }: PageProps<"/store/product/[sl
   const p = await find((await params).slug);
   if (!p) return {};
   return {
-    title: p.name,
-    description: p.description.slice(0, 160) || `${p.name} by ${p.brand}, sold by ${p.store}.`,
-    alternates: { canonical: `/store/product/${p.slug}` },
+    ...pageMeta({ title: p.name, description: p.description.slice(0, 160) || `${p.name} by ${p.brand}, sold by ${p.store}. See details, compare similar gaming gear and check the current price in the shop.`.slice(0, 165), path: `/store/product/${p.slug}` }),
     ...(p.isDemo ? { robots: { index: false } } : {}),
   };
 }
@@ -39,29 +38,18 @@ export default async function ProductPage({ params }: PageProps<"/store/product/
   const { products } = await getStore();
   const related = relatedProducts(p, products);
   const tips = categoryExtras(p.category).tips;
-  const breadcrumbs = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      ["Gaming Store", "/store"],
-      [p.categoryName, `/store/${p.category}`],
-      [p.name, `/store/product/${p.slug}`],
-    ].map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${site.url}${path}` })),
-  };
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbs).replace(/</g, "\\u003c") }} />
       <div className="wrap pt-8">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-mist">
-          <Link href="/store" className="hover:text-white">
-            Gaming Store
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link href={`/store/${p.category}`} className="hover:text-white">
-            {p.categoryName}
-          </Link>
-        </nav>
+        <Breadcrumbs
+          items={[
+            { name: "Home", path: "/" },
+            { name: "Gaming Store", path: "/store" },
+            { name: p.categoryName, path: `/store/${p.category}` },
+            { name: p.name, path: `/store/product/${p.slug}` },
+          ]}
+        />
 
         <div className="mt-6 grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
           <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line bg-panel lg:sticky lg:top-24 lg:self-start">
@@ -119,6 +107,7 @@ export default async function ProductPage({ params }: PageProps<"/store/product/
           <ProductGrid products={related} placement="related" />
         </section>
       )}
+      <AdSlot place="footer" className="wrap" />
     </>
   );
 }

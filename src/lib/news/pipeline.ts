@@ -44,7 +44,7 @@ import { plainTextLength, slugify } from "@/lib/validation";
 export type Task = "research" | "process";
 export type Trigger = "cron" | "manual";
 type Db = SupabaseClient<Database>;
-type Ctx = { usage: Usage; signal: AbortSignal; runId: string | null };
+export type Ctx = { usage: Usage; signal: AbortSignal; runId: string | null };
 
 // Vercel stops a request after 300 s; a normal server has no such limit.
 const PLATFORM_LIMIT_MS = process.env.VERCEL ? 280_000 : 90 * 60_000;
@@ -68,7 +68,7 @@ const today = () => new Intl.DateTimeFormat("en-IN", { timeZone: TIMEZONE, dateS
 const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 /** Runs one agent and records job ID, times, status, retry count, article and error. */
-async function step<T>(
+export async function step<T>(
   db: Db,
   ctx: Ctx,
   agent: AgentName,

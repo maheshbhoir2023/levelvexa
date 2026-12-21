@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import Icon from "@/components/Icon";
 import { RetryImage } from "@/components/admin/AutomationControls";
 import { LogTable, usd } from "@/components/admin/AutomationLists";
+import { PreparePosts } from "@/components/admin/growth/GrowthControls";
 import FactCheck from "@/components/admin/FactCheck";
 import PageHeader from "@/components/admin/PageHeader";
 import WorkflowActions from "@/components/admin/WorkflowActions";
@@ -85,6 +86,11 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
               <p className="mt-4 flex items-center gap-2 text-sm text-neon-soft">
                 <Icon name="calendar" size={16} /> Publishes automatically at {formatIST(a.scheduled_at)}
               </p>
+            )}
+            {a.status === "published" && !a.deleted_at && (
+              <div className="mt-4 border-t border-line pt-4">
+                <PreparePosts articleId={a.id} />
+              </div>
             )}
             {noPicture && (
               <div className="mt-4 rounded-xl border border-amber-300/40 bg-amber-400/10 p-3 text-sm text-amber-100">

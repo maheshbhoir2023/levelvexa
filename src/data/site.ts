@@ -3,7 +3,7 @@
 
 export const site = {
   name: "LevelVexa",
-  url: "https://levelvexa.com",
+  url: (process.env.NEXT_PUBLIC_SITE_URL ?? "https://levelvexa.com").replace(/\/$/, ""),
   tagline: "Your Gaming Universe. One Destination.",
   description:
     "LevelVexa is a gaming media platform for news, guides, reviews, esports, community and gaming gear.",

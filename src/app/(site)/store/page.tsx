@@ -1,16 +1,16 @@
-import type { Metadata } from "next";
 import Icon from "@/components/Icon";
 import { CategoryGrid, ProductGrid } from "@/components/store/ProductCard";
 import { SectionHeading } from "@/components/ui";
 import { AFFILIATE_DISCLOSURE, STORE_HEADLINE } from "@/data/store";
 import { getStore } from "@/lib/store/data";
 import { filterProducts, isDeal } from "@/lib/store/rules";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Gaming Store",
   description: "Gaming headphones, keyboards, mice, chairs, monitors, controllers, laptops, accessories and fashion from trusted shops.",
-  alternates: { canonical: "/store" },
-};
+  path: "/store",
+});
 
 export default async function StorePage() {
   const { categories, products, isDemo } = await getStore();

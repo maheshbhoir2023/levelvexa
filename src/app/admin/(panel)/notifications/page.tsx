@@ -21,6 +21,11 @@ const kinds: Record<NotificationKind, { icon: IconName; cls: string; href: strin
   publish_failed: { icon: "calendar", cls: "text-rose-300", href: "/failed" },
   budget_warning: { icon: "bolt", cls: "text-amber-200", href: "/usage" },
   budget_reached: { icon: "bolt", cls: "text-rose-300", href: "/usage" },
+  growth_report: { icon: "chart", cls: "text-volt-soft", href: "/admin/growth" },
+  social_ready: { icon: "send", cls: "text-amber-200", href: "/admin/growth/social" },
+  social_failed: { icon: "send", cls: "text-rose-300", href: "/admin/growth/social?status=failed" },
+  newsletter_ready: { icon: "mail", cls: "text-amber-200", href: "/admin/growth/newsletter" },
+  newsletter_failed: { icon: "mail", cls: "text-rose-300", href: "/admin/growth/newsletter" },
 };
 
 export default async function NotificationsPage() {
@@ -45,7 +50,7 @@ export default async function NotificationsPage() {
                       {r.title}
                     </Link>
                   ) : (
-                    <Link href={`/admin/automation${kinds[r.kind].href}`} className="hover:text-neon-soft">
+                    <Link href={kinds[r.kind].href.startsWith("/admin") ? kinds[r.kind].href : `/admin/automation${kinds[r.kind].href}`} className="hover:text-neon-soft">
                       {r.title}
                     </Link>
                   )}

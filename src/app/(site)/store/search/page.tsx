@@ -1,11 +1,15 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AffiliateNote } from "@/components/store/ProductCard";
 import { ProductSearch } from "@/components/store/ProductExplorer";
 import { PageHero } from "@/components/ui";
 import { getStore } from "@/lib/store/data";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "All Gaming Products", description: "Search and filter every product in the LevelVexa store.", alternates: { canonical: "/store/search" } };
+export const metadata = pageMeta({
+  title: "All Gaming Products",
+  description: "Search and filter every product in the LevelVexa store.",
+  path: "/store/search",
+});
 
 export default async function StoreSearchPage() {
   const { products, categories } = await getStore();

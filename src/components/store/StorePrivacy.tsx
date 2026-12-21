@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
+import { useConsent } from "@/lib/consent";
 import { CONSENT_COOKIE } from "@/lib/store/consent";
 
 const EVENT = "lv-store-consent";
@@ -27,8 +28,9 @@ const subscribe = (cb: () => void) => {
 const useChoice = () => useSyncExternalStore(subscribe, read, (): Choice => "signal");
 
 /** Asks once. Both answers are equally easy, and the store works the same with either one. */
-export function StorePrivacyBar() {
-  if (useChoice() !== "open") return null;
+export function StorePrivacyBar({ afterSiteQuestion }: { afterSiteQuestion: boolean }) {
+  const waits = useConsent() === "open" && afterSiteQuestion; // never two questions at once
+  if (useChoice() !== "open" || waits) return null;
   return (
     <section aria-label="Store privacy" className="fixed inset-x-3 bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border border-line bg-panel p-4 shadow-[0_20px_60px_-20px_#000] sm:flex sm:items-center sm:gap-5">
       <p className="text-sm text-mist">

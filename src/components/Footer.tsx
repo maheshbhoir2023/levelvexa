@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Logo from "./Logo";
+import { PrivacyChoices } from "./Tracking";
 import { footerLinks, nav, site } from "@/data/site";
 import { games } from "@/data/games";
 
@@ -20,7 +21,10 @@ export default function Footer() {
       </div>
       <div className="border-t border-line">
         <div className="wrap flex flex-col gap-2 py-6 text-sm text-mist sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 LevelVexa. All rights reserved.</p>
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            <span>© 2026 LevelVexa. All rights reserved.</span>
+            <PrivacyChoices />
+          </p>
           <p>
             Game names and trademarks belong to their respective owners. Some store links may be affiliate links.{" "}
             <Link href="/affiliate-disclosure" className="text-neon-soft underline-offset-4 hover:underline">

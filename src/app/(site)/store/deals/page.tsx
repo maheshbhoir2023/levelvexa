@@ -1,11 +1,15 @@
-import type { Metadata } from "next";
 import { AffiliateNote } from "@/components/store/ProductCard";
 import ProductExplorer from "@/components/store/ProductExplorer";
 import { PageHero } from "@/components/ui";
 import { getStore } from "@/lib/store/data";
 import { isDeal } from "@/lib/store/rules";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Gaming Deals", description: "Gaming products with a verified discount.", alternates: { canonical: "/store/deals" } };
+export const metadata = pageMeta({
+  title: "Gaming Deals",
+  description: "Gaming gear with a verified discount at known shops. Prices are checked again and again, and old prices disappear by themselves.",
+  path: "/store/deals",
+});
 
 export default async function DealsPage() {
   const { products, categories } = await getStore();

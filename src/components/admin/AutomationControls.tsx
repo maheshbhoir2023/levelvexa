@@ -20,7 +20,7 @@ import {
 import Icon, { type IconName } from "@/components/Icon";
 import { Field, Notice, inputCls } from "./ui";
 
-function Result({ r }: { r: ActionResult | null }) {
+export function Result({ r }: { r: ActionResult | null }) {
   return r && <Notice kind={r.ok ? "ok" : "error"}>{r.ok ? r.message : r.error}</Notice>;
 }
 
@@ -130,7 +130,7 @@ export function AgentSwitch({ name, label, enabled }: { name: string; label: str
   );
 }
 
-function SettingsForm({ save, button, children }: { save: () => Promise<ActionResult>; button: string; children: React.ReactNode }) {
+export function SettingsForm({ save, button, children }: { save: () => Promise<ActionResult>; button: string; children: React.ReactNode }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [r, setR] = useState<ActionResult | null>(null);

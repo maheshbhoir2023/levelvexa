@@ -83,7 +83,7 @@ export function CommentsPlaceholder() {
       <h2 id="comments-title" className="font-display text-xl font-bold">
         Comments
       </h2>
-      <p className="mt-1 text-sm text-mist">Comments open in Phase 2, once accounts and moderation are ready.</p>
+      <p className="mt-1 text-sm text-mist">Comments open later, once accounts and moderation are ready.</p>
       <form
         className="mt-4"
         onSubmit={(e) => {
@@ -104,7 +104,7 @@ export function CommentsPlaceholder() {
         />
         <div className="mt-3 flex items-center gap-3">
           <button className="btn btn-primary">Post comment</button>
-          {note && <p className="text-sm text-volt-soft">Log in will be required to comment (Phase 2).</p>}
+          {note && <p className="text-sm text-volt-soft">Log in will be required to comment.</p>}
         </div>
       </form>
     </section>

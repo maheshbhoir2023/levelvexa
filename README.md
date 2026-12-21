@@ -7,6 +7,7 @@ Premium gaming media website. Next.js 16 · TypeScript · Tailwind CSS 4 · Supa
 - **Phase 3:** AI news automation: daily research at 8:00 AM IST, source and duplicate checks, AI drafts, original pictures, logs and approval notifications. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
 - **Phase 4:** affiliate gaming store: products, safe "View Deal" links, price rules, click statistics and imported commission reports. Setup: [docs/AFFILIATE_STORE.md](docs/AFFILIATE_STORE.md).
 - **Phase 5:** AI Automation Center: eight agents with switches, picture library, publishing calendar, editable schedule, API budgets and usage. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
+- **Phase 6:** Growth Center: technical SEO, Search Console and Analytics, social media drafts with approval, newsletter with double opt-in, ad places, revenue reports and an AI Growth Assistant. Setup: [docs/GROWTH_SETUP.md](docs/GROWTH_SETUP.md).
 
 ## Run locally
 
@@ -27,6 +28,7 @@ Without Supabase variables the public site still runs and shows the labelled dem
 | `npm run test:db` | Runs all migrations on an in-memory Postgres (PGlite) and tests RLS, workflow, scheduling, soft delete and storage policies |
 | `npm run test:news` | Tests the news feeds, dates, source checks, copying, duplicate detection and images |
 | `npm run test:store` | Tests affiliate links, filters, prices, CSV files and shop API answers |
+| `npm run test:growth` | Tests search data, social posts, newsletter, ads, reports and the answers of Google, Meta, X and the email service |
 
 **Setup guide:** [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md). It covers migrations, the admin bootstrap, env vars, the test checklist and deployment.
 
@@ -68,6 +70,17 @@ Product page ▶ /go/<product> ▶ check product, shop and website ▶ save clic
 - Commission figures come only from imported reports, never from clicks.
 - There is no checkout, and no payment details are collected.
 
+## Growth Center (Phase 6)
+
+```
+Published article ▶ drafts for 5 platforms ▶ admin approves ▶ official API, or by hand ▶ real link saved
+Sign-up ▶ confirmation email ▶ active reader ▶ admin approves an issue ▶ sent in groups ▶ delivery reports
+```
+
+- An approval belongs to one exact text. A change takes it back.
+- Missing numbers are shown as "Not measured". Estimated earnings and received money are never added together.
+- Analytics and ads load only after the visitor said yes.
+
 ## Security model
 
 - Row Level Security on every table. Admin rights come from `profiles.role`, which can only be changed in the Supabase Dashboard or SQL Editor.
@@ -85,6 +98,10 @@ src/app/api/health/      Health check
 src/app/api/automation/  Endpoint for the daily schedule (protected by CRON_SECRET)
 src/app/go/              "View Deal" redirect and click counting
 src/app/api/store/       Endpoint for scheduled price updates (protected by CRON_SECRET)
+src/app/media/           JPEG pictures for link previews, social media and emails
+src/app/api/newsletter/  Delivery reports (signed) and one-click unsubscribe
+src/lib/growth/          Growth: Google, social media, newsletter, reports, AI advice
+src/lib/seo.ts           Metadata, structured data, related articles, SEO checks
 src/lib/store/           Store rules, shop APIs, prices, validation
 src/lib/news/            News agents: research, checks, writing, images, pipeline
 src/components/          Public UI components
@@ -95,6 +112,8 @@ supabase/migrations/     SQL migrations (run in order)
 scripts/test-db.mjs      Database test suite
 scripts/test-news.mjs    News automation test suite
 scripts/test-store.mjs   Store test suite
+scripts/test-growth.mjs  Growth test suite
 docs/SUPABASE_SETUP.md   Setup guide
 docs/AFFILIATE_STORE.md  Store setup guide
+docs/GROWTH_SETUP.md     Growth Center setup guide
 ```

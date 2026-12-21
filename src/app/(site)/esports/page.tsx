@@ -1,13 +1,13 @@
-import type { Metadata } from "next";
 import NewsExplorer from "@/components/NewsExplorer";
 import { PageHero } from "@/components/ui";
 import { getPublishedArticles, toCards } from "@/lib/content";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Esports",
   description: "Esports explainers, tournament coverage and competitive gaming guides.",
-  alternates: { canonical: "/esports" },
-};
+  path: "/esports",
+});
 
 export default async function EsportsPage() {
   const items = (await getPublishedArticles()).filter((a) => a.type === "esports");

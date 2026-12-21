@@ -28,7 +28,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <button className="btn btn-primary h-12">{signup ? "Sign Up" : "Login"}</button>
           {sent && (
             <p className="rounded-lg border border-volt/40 bg-volt/10 p-3 text-sm" role="status">
-              Accounts are switched on in Phase 2. Nothing was submitted.
+              Accounts are not open yet. Nothing was submitted.
             </p>
           )}
         </form>

@@ -14,6 +14,7 @@ const items: { href: string; label: string; icon: IconName; count?: (c: Counts) 
   { href: "/admin/notifications", label: "Notifications", icon: "bell", count: (c) => c.unread, alert: true },
   { href: "/admin/automation", label: "AI Automation Center", icon: "bolt" },
   { href: "/admin/store", label: "Affiliate Management", icon: "bag" },
+  { href: "/admin/growth", label: "Growth Center", icon: "chart" },
   { href: "/admin/articles", label: "All News", icon: "list" },
   { href: "/admin/articles/new", label: "Create Article", icon: "plus" },
   { href: "/admin/drafts", label: "Drafts", icon: "file", count: (c) => c.draft + c.rejected },

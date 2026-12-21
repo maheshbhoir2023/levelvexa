@@ -24,6 +24,9 @@ export const agentNames: Record<AgentName, string> = {
   approval: "Admin approval",
   scheduling: "Scheduling",
   monitoring: "Monitoring",
+  growth: "Growth advice",
+  social: "Social posts",
+  newsletter: "Newsletter",
 };
 
 /** Estimated cost in US dollars */
@@ -99,6 +102,8 @@ export function Empty({ children }: { children: React.ReactNode }) {
 
 type Run = Awaited<ReturnType<typeof listRuns>>[number];
 
+const taskNames: Record<Run["task"], string> = { research: "Research", process: "Article", growth: "Daily growth job", social: "Social publishing", newsletter: "Newsletter" };
+
 export function RunList({ runs, actions }: { runs: Run[]; actions?: (r: Run) => React.ReactNode }) {
   return (
     <ul className="divide-y divide-line/70 text-sm">
@@ -110,7 +115,7 @@ export function RunList({ runs, actions }: { runs: Run[]; actions?: (r: Run) => 
             </div>
             <div className="min-w-0 flex-1">
               <p className="break-words">
-                <span className="font-semibold">{r.task === "research" ? "Research" : "Article"}:</span>{" "}
+                <span className="font-semibold">{taskNames[r.task]}:</span>{" "}
                 {r.status === "running" ? "Working..." : r.status === "failed" ? r.error : r.summary}
               </p>
               <p className="mt-0.5 text-xs text-mist">

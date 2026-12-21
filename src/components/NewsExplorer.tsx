@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import ArticleCard, { categoryLabel } from "./ArticleCard";
 import Icon from "./Icon";
 import type { Article } from "@/data/articles";
@@ -14,11 +14,16 @@ export default function NewsExplorer({
   pageSize = 6,
   showFilters = true,
   idPrefix = "news",
+  ad,
+  adAfter = 6,
 }: {
   items: Article[];
   pageSize?: number;
   showFilters?: boolean;
   idPrefix?: string;
+  /** Advertisement between the cards; only shown when more articles follow it */
+  ad?: React.ReactNode;
+  adAfter?: number;
 }) {
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
@@ -88,8 +93,11 @@ export default function NewsExplorer({
 
       {visible.length ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {visible.map((a) => (
-            <ArticleCard key={a.slug} a={a} />
+          {visible.map((a, i) => (
+            <Fragment key={a.slug}>
+              <ArticleCard a={a} />
+              {ad && i + 1 === adAfter && visible.length > adAfter && <div className="col-span-full empty:hidden">{ad}</div>}
+            </Fragment>
           ))}
         </div>
       ) : (

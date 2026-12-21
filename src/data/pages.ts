@@ -2,9 +2,10 @@
  * Footer pages. Legal pages are starter templates only: have them reviewed
  * by a qualified professional before launch.
  */
-export const infoPages: Record<string, { title: string; intro: string; sections: { h: string; p: string }[] }> = {
+export const infoPages: Record<string, { title: string; intro: string; description?: string; sections: { h: string; p: string }[] }> = {
   about: {
     title: "About LevelVexa",
+    description: "LevelVexa is a gaming media platform. Read what we publish, how our editors check every article, and how the website earns money.",
     intro: "Your Gaming Universe. One Destination.",
     sections: [
       { h: "What we do", p: "LevelVexa brings gaming news, guides, reviews, esports, community and gear recommendations together in one place for players around the world." },
@@ -25,8 +26,12 @@ export const infoPages: Record<string, { title: string; intro: string; sections:
     title: "Privacy Policy",
     intro: "Template: review with a legal professional before launch.",
     sections: [
-      { h: "Information we collect", p: "We collect the information you choose to give us, such as your email address for the newsletter or account details, and basic analytics about how the site is used." },
+      { h: "Information we collect", p: "We collect the information you choose to give us, such as your email address for the newsletter. If you allow it, we also collect statistics about how the site is used." },
       { h: "How we use it", p: "We use your information to run the site, send emails you asked for, improve our content and keep the community safe." },
+      { h: "Newsletter", p: "For the newsletter we store your email address, your choices, the words you agreed to and the time of your confirmation. We send nothing except one confirmation email before you confirm. If the email service supports it, we record whether an email was delivered, opened or clicked, so that we can improve it. Every email has an unsubscribe link and a link to your choices. A sign-up without confirmation is deleted after 30 days. Our email service (Resend) delivers the emails for us." },
+      { h: "Statistics with Google Analytics", p: "Only if you allow statistics, we load Google Analytics. Google then sets cookies and receives the pages you visit, your approximate region and your device type. Advertising functions of Google Analytics are switched off. We also measure how fast our pages load. These speed values contain no information about you and are deleted after 90 days." },
+      { h: "Advertising with Google AdSense", p: "Only if you allow advertising, we load ads from Google AdSense on some pages. Google and other vendors use cookies to show ads based on your visits to this and other websites. You can switch off personalised ads in the Google Ads Settings at adssettings.google.com, and read how Google uses data at policies.google.com/technologies/partner-sites." },
+      { h: "Your privacy choice on this website", p: "We remember your answer in a cookie for 6 months. You can change it at any time with the button Privacy choices at the bottom of every page. If your browser sends a Global Privacy Control or Do Not Track signal, we load neither Google Analytics nor ads." },
       { h: "Store links and click counting", p: "When you press a View Deal button, we record the product, the shop, the time and, if known, the page or campaign you came from. We do not record your name, email address or IP address with the click. This tells us which products are useful." },
       { h: "Anonymous visit number", p: "Only if you press Allow in the store, we add a random number to your clicks, so that we can count visits instead of single clicks. It is kept in a cookie for 30 minutes and cannot identify you. We do not use it if your browser sends a Global Privacy Control or Do Not Track signal. You can change your choice at any time with the button Store privacy choice at the bottom of every store page." },
       { h: "Affiliate shops and cookies", p: "After you press View Deal you are on the website of the shop, for example Amazon, Flipkart or Myntra. The shop and its affiliate network can set their own cookies, so that a purchase can be credited to LevelVexa, and their own privacy policies apply. We do not set cookies for them, and we receive only summary reports without names." },

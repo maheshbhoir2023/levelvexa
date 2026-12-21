@@ -1,3 +1,4 @@
+import AdSlot from "@/components/ads/AdSlot";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Artwork from "@/components/Artwork";
@@ -6,6 +7,8 @@ import NewsExplorer from "@/components/NewsExplorer";
 import { Badge } from "@/components/ui";
 import { getPublishedArticles, toCards } from "@/lib/content";
 import { games, getGame } from "@/data/games";
+import Breadcrumbs from "@/components/Breadcrumbs";
+import { pageMeta } from "@/lib/seo";
 
 /** Addresses that did not exist at build time are rendered completely on the first visit, with a real 404 if missing. */
 export const ensureStatic = "navigation";
@@ -18,11 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/games/[slug]">): 
   const { slug } = await params;
   const g = getGame(slug);
   if (!g) return {};
-  return {
-    title: `${g.name} News, Guides and Updates`,
-    description: `${g.name}: ${g.blurb}`,
-    alternates: { canonical: `/games/${g.slug}` },
-  };
+  return pageMeta({ title: `${g.name} News, Guides and Updates`, description: `${g.name}: ${g.blurb}`, path: `/games/${g.slug}` });
 }
 
 export default async function GamePage({ params }: PageProps<"/games/[slug]">) {
@@ -38,8 +37,9 @@ export default async function GamePage({ params }: PageProps<"/games/[slug]">) {
           <Artwork variant={g.art.variant} hue={g.art.hue} />
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/80 to-void/20" />
         </div>
-        <div className="wrap py-16 sm:py-24">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="wrap py-10 sm:py-16">
+          <Breadcrumbs items={[{ name: "Home", path: "/" }, { name: "Games", path: "/games" }, { name: g.name, path: `/games/${g.slug}` }]} />
+          <div className="mt-6 flex flex-wrap gap-1.5">
             <Badge>{g.genre}</Badge>
             <Badge tone="plain">{g.platforms}</Badge>
           </div>
@@ -54,6 +54,7 @@ export default async function GamePage({ params }: PageProps<"/games/[slug]">) {
         <h2 className="mb-6 font-display text-2xl font-bold">Latest {g.name} coverage</h2>
         <NewsExplorer items={items} pageSize={9} showFilters={false} />
       </div>
+      {items.length > 0 && <AdSlot place="footer" className="wrap" />}
     </>
   );
 }

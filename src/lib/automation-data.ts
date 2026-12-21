@@ -35,11 +35,11 @@ export async function getAutomationOverview() {
   const today = startOfTodayIST();
   const [settings, latest, todayStories, drafted, pending, failedRuns, failedStories, review, researchRuns, images, usage] = await Promise.all([
     supabase.from("automation_settings").select("*").single(),
-    supabase.from("automation_runs").select("*").order("started_at", { ascending: false }).limit(6),
+    supabase.from("automation_runs").select("*").in("task", ["research", "process"]).order("started_at", { ascending: false }).limit(6),
     supabase.from("news_candidates").select("status, verification").gte("created_at", today).limit(1000),
     supabase.from("news_candidates").select("id", { count: "exact", head: true }).gte("drafted_at", today),
     supabase.from("news_articles").select("id", { count: "exact", head: true }).eq("status", "pending_approval").is("deleted_at", null),
-    supabase.from("automation_runs").select("id", { count: "exact", head: true }).eq("status", "failed").gte("started_at", today),
+    supabase.from("automation_runs").select("id", { count: "exact", head: true }).eq("status", "failed").in("task", ["research", "process"]).gte("started_at", today),
     supabase.from("news_candidates").select("id", { count: "exact", head: true }).eq("status", "failed"),
     supabase.from("news_candidates").select("id", { count: "exact", head: true }).eq("status", "needs_review"),
     supabase.from("automation_runs").select("id", { count: "exact", head: true }).eq("task", "research").gte("started_at", today),
@@ -214,7 +214,7 @@ export async function getArticleAutomation(articleId: string) {
 
 export async function listRuns(filter: { task?: "research" | "process"; failed?: boolean } = {}) {
   const { supabase } = await requireAdmin();
-  let q = supabase.from("automation_runs").select("*").order("started_at", { ascending: false }).limit(60);
+  let q = supabase.from("automation_runs").select("*").in("task", ["research", "process"]).order("started_at", { ascending: false }).limit(60);
   if (filter.task) q = q.eq("task", filter.task);
   if (filter.failed) q = q.eq("status", "failed").gte("started_at", daysAgo(14));
   return rows(await q);

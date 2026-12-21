@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/ui";
 import { infoPages } from "@/data/pages";
+import { pageMeta } from "@/lib/seo";
 import { getStoreDisclosures } from "@/lib/store/data";
 
 /** Addresses that did not exist at build time are rendered completely on the first visit, with a real 404 if missing. */
@@ -14,7 +15,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/[info]">): Promise<Metadata> {
   const { info } = await params;
   const page = infoPages[info];
-  return page ? { title: page.title, description: page.intro, alternates: { canonical: `/${info}` } } : {};
+  return page ? pageMeta({ title: page.title, description: page.description ?? page.intro, path: `/${info}` }) : {};
 }
 
 export default async function InfoPage({ params }: PageProps<"/[info]">) {

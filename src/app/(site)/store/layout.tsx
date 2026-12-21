@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { StorePrivacyBar, StorePrivacyChoice } from "@/components/store/StorePrivacy";
 import { AFFILIATE_DISCLOSURE } from "@/data/store";
+import { hasRealArticles } from "@/components/ads/AdSlot";
+import { gaId, getAds } from "@/lib/public-settings";
 import { getStore, getStoreDisclosures } from "@/lib/store/data";
 
 /** Every store page ends with the disclosures and the price notice. */
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const [{ isDemo, products }, disclosures] = await Promise.all([getStore(), getStoreDisclosures()]);
+  const asks = !!gaId() || ((await hasRealArticles()) && (await getAds()).length > 0);
   return (
     <>
       {isDemo && (
@@ -45,7 +48,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
           </p>
         </div>
       </aside>
-      <StorePrivacyBar />
+      <StorePrivacyBar afterSiteQuestion={asks} />
     </>
   );
 }

@@ -1,7 +1,10 @@
 import Header from "./Header";
 import Footer from "./Footer";
 import CampaignMemory from "./store/CampaignMemory";
+import { hasRealArticles } from "./ads/AdSlot";
+import Tracking from "./Tracking";
 import { getPublishedArticles } from "@/lib/content";
+import { gaId, getAds } from "@/lib/public-settings";
 
 /** Public site frame: skip link, demo notice (only while demo content is shown), header and footer. */
 export default async function SiteChrome({ children }: { children: React.ReactNode }) {
@@ -22,6 +25,7 @@ export default async function SiteChrome({ children }: { children: React.ReactNo
         {children}
       </main>
       <Footer />
+      <Tracking gaId={gaId()} ads={(await hasRealArticles()) && (await getAds()).length > 0} />
     </>
   );
 }

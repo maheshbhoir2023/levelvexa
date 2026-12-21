@@ -51,7 +51,7 @@ function toArticle(r: Partial<PublishedArticle> & Pick<PublishedArticle, "slug" 
 }
 
 const LIST_COLUMNS =
-  "id, title, slug, excerpt, featured_image, article_type, published_at, updated_at, category_slug, category_name, author_name, reading_minutes";
+  "id, title, slug, excerpt, featured_image, article_type, published_at, updated_at, category_slug, category_name, author_name, reading_minutes, tags";
 
 /** Published articles for lists (no article body), newest first. */
 export async function getPublishedArticles(): Promise<Article[]> {

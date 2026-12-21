@@ -65,7 +65,7 @@ export default async function Page() {
           <h2 className="mb-1 font-display text-lg font-bold">Failed jobs in the last 14 days</h2>
           <p className="mb-3 text-sm text-mist">Article jobs are tried again automatically. Research is tried up to 3 times a day. You can also retry it here.</p>
           <div className="rounded-2xl border border-line bg-panel px-5 py-2">
-            <RunList runs={runs} actions={(r) => (r.id === runs.find((x) => x.task === r.task)?.id ? <RetryRun task={r.task} /> : null)} />
+            <RunList runs={runs} actions={(r) => ((r.task === "research" || r.task === "process") && r.id === runs.find((x) => x.task === r.task)?.id ? <RetryRun task={r.task} /> : null)} />
           </div>
         </section>
       )}

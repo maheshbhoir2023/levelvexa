@@ -35,6 +35,8 @@ Migrations 7 to 11, 14 and 15 are for news automation. Run them in the order giv
 
 Migrations 12 and 13 are for the affiliate store. See [AFFILIATE_STORE.md](AFFILIATE_STORE.md).
 
+Migrations 16 and 17 are for the Growth Center. See [GROWTH_SETUP.md](GROWTH_SETUP.md).
+
 **Option A: SQL Editor (no tools needed).** Open **SQL Editor → New query**. Paste each file in order and click **Run**. Every file must succeed before you run the next one.
 
 **Option B: Supabase CLI.**

@@ -6,7 +6,9 @@ const H = 220;
 const PAD = { top: 16, right: 16, bottom: 28, left: 44 };
 const label = (day: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
 
-type Unit = "clicks" | "usd";
+type Unit = "clicks" | "users" | "usd";
+const one = { clicks: "click", users: "user" };
+const withUnit = (v: number, unit: Unit) => (unit === "usd" ? show(v, unit) : `${show(v, unit)} ${v === 1 ? one[unit] : unit}`);
 const show = (v: number, unit: Unit) => (unit === "usd" ? `$${v.toFixed(2)}` : v.toLocaleString("en-IN"));
 
 /** Round axis end: 7 → 8, 43 → 60, 130 → 200. Clicks use whole numbers, money at least 5 cents. */
@@ -91,13 +93,13 @@ export function DailyChart({ days, unit, name }: { days: { day: string; value: n
             style={{ left: `${(x(at) / W) * 100}%`, transform: `translateX(${at > days.length / 2 ? "calc(-100% - 10px)" : "10px"})` }}
           >
             <span className="font-semibold">
-              {show(current.value, unit)} {unit === "clicks" && (current.value === 1 ? "click" : "clicks")}
+              {withUnit(current.value, unit)}
             </span>
             <span className="block text-xs text-mist">{label(current.day)}</span>
           </div>
         )}
         <p className="sr-only" role="status">
-          {current && `${label(current.day)}: ${show(current.value, unit)}${unit === "clicks" ? " clicks" : ""}`}
+          {current && `${label(current.day)}: ${withUnit(current.value, unit)}`}
         </p>
       </div>
       <details className="mt-3 text-sm">

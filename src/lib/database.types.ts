@@ -115,6 +115,14 @@ type AutomationSettingsRow = {
   daily_budget: number;
   monthly_budget: number;
   budget_warn_percent: number;
+  growth_enabled: boolean;
+  growth_time: string;
+  social_drafts: boolean;
+  newsletter_drafts: boolean;
+  newsletter_weekday: number;
+  newsletter_time: string;
+  newsletter_address: string | null;
+  ads_enabled: boolean;
   updated_at: string;
 };
 
@@ -175,7 +183,7 @@ type CandidateRow = {
 
 type AutomationRunRow = {
   id: string;
-  task: "research" | "process";
+  task: "research" | "process" | "growth" | "social" | "newsletter";
   trigger_source: "cron" | "manual";
   status: "running" | "ok" | "failed";
   summary: string | null;
@@ -188,7 +196,7 @@ type AutomationRunRow = {
   finished_at: string | null;
 };
 
-export type AgentName = "research" | "verification" | "writing" | "seo" | "image" | "duplicate" | "approval" | "scheduling" | "monitoring";
+export type AgentName = "research" | "verification" | "writing" | "seo" | "image" | "duplicate" | "approval" | "scheduling" | "monitoring" | "growth" | "social" | "newsletter";
 
 type AutomationStepRow = {
   id: string;
@@ -220,7 +228,12 @@ export type NotificationKind =
   | "duplicate_detected"
   | "publish_failed"
   | "budget_warning"
-  | "budget_reached";
+  | "budget_reached"
+  | "growth_report"
+  | "social_ready"
+  | "social_failed"
+  | "newsletter_ready"
+  | "newsletter_failed";
 
 type NotificationRow = {
   id: string;
@@ -331,6 +344,137 @@ type StoreProductRow = {
   price_source: PriceSourceKind | null;
   price_updated_at: string | null;
   trending_rank: number;
+};
+
+export type Platform = "instagram" | "facebook" | "youtube" | "x" | "pinterest";
+export type SocialStatus = "draft" | "approved" | "publishing" | "published" | "failed" | "rejected";
+export type NewsletterKind = "weekly" | "daily";
+export type NewsletterStatus = "draft" | "approved" | "sending" | "sent" | "cancelled";
+export type SubscriberStatus = "pending" | "active" | "unsubscribed" | "bounced" | "complained";
+export type AdKey = "homepage_banner" | "news_listing" | "article_sidebar" | "in_article" | "footer";
+export type GrowthArea = "seo" | "content" | "social" | "newsletter" | "affiliate" | "traffic";
+export type RecommendationStatus = "new" | "accepted" | "done" | "dismissed";
+
+type Stamps = { created_at: string; updated_at: string };
+
+type CampaignRow = Stamps & {
+  id: string;
+  name: string;
+  kind: "sponsorship" | "social" | "newsletter" | "partnership" | "other";
+  partner: string | null;
+  utm_campaign: string;
+  notes: string | null;
+  status: "draft" | "approved" | "finished" | "cancelled";
+  starts_on: string | null;
+  ends_on: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+};
+
+type RevenueRow = Stamps & {
+  id: string;
+  kind: "sponsorship" | "adsense" | "other";
+  amount: number;
+  currency: string;
+  received_on: string;
+  reference: string;
+  campaign_id: string | null;
+  created_by: string | null;
+};
+
+type SocialAccountRow = Stamps & { platform: Platform; handle: string | null; profile_url: string | null; enabled: boolean; use_api: boolean };
+
+type SocialPostRow = Stamps & {
+  id: string;
+  platform: Platform;
+  article_id: string;
+  campaign_id: string | null;
+  title: string;
+  body: string;
+  script: string | null;
+  hashtags: string[];
+  image_concept: string | null;
+  link_url: string;
+  written_by: "ai" | "template" | "admin";
+  status: SocialStatus;
+  scheduled_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  attempts: number;
+  next_try_at: string | null;
+  claimed_at: string | null;
+  error: string | null;
+  published_at: string | null;
+  published_via: "api" | "manual" | null;
+  external_id: string | null;
+  external_url: string | null;
+  metrics: Json | null;
+  metrics_at: string | null;
+};
+
+type SubscriberRow = Stamps & {
+  id: string;
+  email: string;
+  status: SubscriberStatus;
+  weekly: boolean;
+  daily: boolean;
+  deals: boolean;
+  source: string | null;
+  consent_text: string;
+  confirm_hash: string | null;
+  confirm_sent_at: string | null;
+  confirm_sends: number;
+  confirmed_at: string | null;
+  manage_token: string;
+  unsubscribed_at: string | null;
+};
+
+type NewsletterRow = Stamps & {
+  id: string;
+  kind: NewsletterKind;
+  issue_date: string;
+  subject: string;
+  preheader: string;
+  content: Json;
+  status: NewsletterStatus;
+  html: string | null;
+  body_text: string | null;
+  scheduled_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  next_try_at: string | null;
+  error: string | null;
+  sent_at: string | null;
+};
+
+type DeliveryRow = {
+  newsletter_id: string;
+  subscriber_id: string;
+  status: "queued" | "sending" | "sent" | "failed" | "skipped";
+  error: string | null;
+  sent_at: string | null;
+  delivered_at: string | null;
+  opened_at: string | null;
+  clicked_at: string | null;
+  bounced_at: string | null;
+  created_at: string;
+};
+
+type AdPlacementRow = Stamps & { key: AdKey; enabled: boolean; ad_slot: string | null; position: number; devices: "all" | "desktop" | "mobile" };
+type IndexCheckRow = { article_id: string; verdict: string; coverage_state: string | null; last_crawl_at: string | null; checked_at: string };
+type ReportRow = Stamps & { id: string; kind: "daily" | "weekly" | "monthly"; period_start: string; period_end: string; data: Json; summary: string | null };
+type RecommendationRow = Stamps & {
+  id: string;
+  area: GrowthArea;
+  title: string;
+  detail: string;
+  evidence: Json;
+  source: "ai" | "rule";
+  article_id: string | null;
+  fingerprint: string;
+  status: RecommendationStatus;
+  decided_by: string | null;
+  decided_at: string | null;
 };
 
 export type Database = {
@@ -455,6 +599,56 @@ export type Database = {
           { foreignKeyName: "affiliate_conversion_reports_product_id_fkey"; columns: ["product_id"]; isOneToOne: false; referencedRelation: "affiliate_products"; referencedColumns: ["id"] },
         ];
       };
+      marketing_campaigns: {
+        Row: CampaignRow;
+        Insert: Pick<CampaignRow, "name" | "kind" | "utm_campaign"> & Partial<Pick<CampaignRow, "partner" | "notes" | "starts_on" | "ends_on" | "status">>;
+        Update: Partial<Pick<CampaignRow, "name" | "kind" | "partner" | "notes" | "starts_on" | "ends_on" | "status">>;
+        Relationships: [];
+      };
+      revenue_entries: {
+        Row: RevenueRow;
+        Insert: Pick<RevenueRow, "kind" | "amount" | "currency" | "received_on" | "reference"> & { campaign_id?: string | null };
+        Update: Partial<Pick<RevenueRow, "amount" | "currency" | "received_on" | "reference" | "campaign_id">>;
+        Relationships: [
+          { foreignKeyName: "revenue_entries_campaign_id_fkey"; columns: ["campaign_id"]; isOneToOne: false; referencedRelation: "marketing_campaigns"; referencedColumns: ["id"] },
+        ];
+      };
+      social_media_accounts: { Row: SocialAccountRow; Insert: never; Update: Partial<Pick<SocialAccountRow, "handle" | "profile_url" | "enabled" | "use_api">>; Relationships: [] };
+      social_media_posts: {
+        Row: SocialPostRow;
+        Insert: Pick<SocialPostRow, "platform" | "article_id" | "body" | "link_url"> & Partial<Pick<SocialPostRow, "campaign_id" | "title" | "script" | "hashtags" | "image_concept">>;
+        Update: Partial<Pick<SocialPostRow, "campaign_id" | "title" | "body" | "script" | "hashtags" | "image_concept" | "link_url" | "status" | "scheduled_at" | "external_url">>;
+        Relationships: [
+          { foreignKeyName: "social_media_posts_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+          { foreignKeyName: "social_media_posts_campaign_id_fkey"; columns: ["campaign_id"]; isOneToOne: false; referencedRelation: "marketing_campaigns"; referencedColumns: ["id"] },
+        ];
+      };
+      newsletter_subscribers: { Row: SubscriberRow; Insert: never; Update: never; Relationships: [] };
+      newsletters: {
+        Row: NewsletterRow;
+        Insert: Pick<NewsletterRow, "kind" | "subject"> & Partial<Pick<NewsletterRow, "issue_date" | "preheader" | "content" | "scheduled_at">>;
+        Update: Partial<Pick<NewsletterRow, "subject" | "preheader" | "content" | "status" | "html" | "body_text" | "scheduled_at" | "issue_date">>;
+        Relationships: [];
+      };
+      newsletter_deliveries: { Row: DeliveryRow; Insert: never; Update: never; Relationships: [] };
+      advertisement_placements: { Row: AdPlacementRow; Insert: never; Update: Partial<Pick<AdPlacementRow, "enabled" | "ad_slot" | "position" | "devices">>; Relationships: [] };
+      seo_index_checks: {
+        Row: IndexCheckRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "seo_index_checks_article_id_fkey"; columns: ["article_id"]; isOneToOne: true; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
+      growth_reports: { Row: ReportRow; Insert: never; Update: never; Relationships: [] };
+      growth_recommendations: {
+        Row: RecommendationRow;
+        Insert: never;
+        Update: Pick<RecommendationRow, "status">;
+        Relationships: [
+          { foreignKeyName: "growth_recommendations_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
+      };
       admin_notifications: {
         Row: NotificationRow;
         Insert: never;
@@ -470,6 +664,43 @@ export type Database = {
       published_articles: { Row: PublishedArticleRow; Relationships: [] };
     };
     Functions: {
+      social_add_drafts: { Args: { p_article_id: string; p_posts: Json; p_written_by: string }; Returns: number };
+      social_claim: {
+        Args: Record<string, never>;
+        Returns: { id: string; platform: Platform; title: string; body: string; hashtags: string[]; link_url: string; slug: string; featured_image: string | null; image_alt: string | null }[];
+      };
+      social_finish: { Args: { p_id: string; p_outcome: "published" | "retry" | "failed"; p_external_id: string | null; p_external_url: string | null; p_error: string | null }; Returns: undefined };
+      social_save_metrics: { Args: { p_id: string; p_metrics: Json }; Returns: undefined };
+      newsletter_subscribe: {
+        Args: { p_email: string; p_weekly: boolean; p_daily: boolean; p_deals: boolean; p_source: string; p_consent: string };
+        Returns: { subscriber_id: string; confirm_token: string }[];
+      };
+      newsletter_confirm: { Args: { p_token: string }; Returns: boolean };
+      newsletter_preferences: { Args: { p_token: string }; Returns: { email: string; status: SubscriberStatus; weekly: boolean; daily: boolean; deals: boolean }[] };
+      newsletter_unsubscribe: { Args: { p_token: string; p_newsletter: string | null }; Returns: boolean };
+      newsletter_save_preferences: { Args: { p_token: string; p_weekly: boolean; p_daily: boolean; p_deals: boolean }; Returns: boolean };
+      newsletter_claim_batch: { Args: { p_limit: number }; Returns: Json };
+      newsletter_finish_batch: { Args: { p_batch: string; p_outcome: "sent" | "retry" | "unknown" | "failed"; p_ids: Json; p_error: string | null }; Returns: undefined };
+      newsletter_record_event: { Args: { p_newsletter: string; p_subscriber: string; p_event: string; p_at: string }; Returns: undefined };
+      newsletter_add_draft: { Args: { p_kind: NewsletterKind; p_issue_date: string; p_subject: string; p_preheader: string; p_content: Json; p_scheduled_at: string | null }; Returns: string | null };
+      admin_newsletter_stats: {
+        Args: Record<string, never>;
+        Returns: { newsletter_id: string; recipients: number; sent: number; delivered: number; opened: number; clicked: number; unsubscribed: number; bounced: number; complained: number; failed: number }[];
+      };
+      public_ads: { Args: Record<string, never>; Returns: { key: AdKey; ad_slot: string; position: number; devices: "all" | "desktop" | "mobile" }[] };
+      public_social_profiles: { Args: Record<string, never>; Returns: { platform: string; profile_url: string }[] };
+      record_web_vital: { Args: { p_metric: string; p_value: number; p_path: string; p_mobile: boolean }; Returns: undefined };
+      growth_web_vitals: { Args: { p_days: number }; Returns: { metric: string; mobile: boolean; p75: number; samples: number }[] };
+      growth_save_index: { Args: { p_article_id: string; p_verdict: string; p_coverage: string | null; p_crawled: string | null }; Returns: undefined };
+      growth_add_recommendation: {
+        Args: { p_area: GrowthArea; p_title: string; p_detail: string; p_evidence: Json; p_source: "ai" | "rule"; p_article_id: string | null; p_fingerprint: string };
+        Returns: boolean;
+      };
+      growth_close_solved: { Args: { p_prefix: string; p_open: string[] }; Returns: undefined };
+      growth_save_report: { Args: { p_kind: "daily" | "weekly" | "monthly"; p_start: string; p_end: string; p_data: Json; p_summary: string | null }; Returns: undefined };
+      growth_snapshot: { Args: { p_from: string; p_to: string }; Returns: Json };
+      growth_cleanup: { Args: Record<string, never>; Returns: undefined };
+      growth_start_run: { Args: { p_task: string; p_trigger: string }; Returns: string | null };
       record_affiliate_click: { Args: { p_slug: string; p_session: string | null; p_source: string | null; p_count: boolean }; Returns: { affiliate_url: string; allowed_domains: string[] }[] };
       store_apply_price: {
         Args: {

@@ -10,7 +10,8 @@
     "test:db": "node scripts/test-db.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "test:news": "node --no-warnings scripts/test-news.mjs",
-    "test:store": "node --no-warnings scripts/test-store.mjs"
+    "test:store": "node --no-warnings scripts/test-store.mjs",
+    "test:growth": "node --no-warnings scripts/test-growth.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

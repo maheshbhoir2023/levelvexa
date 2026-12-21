@@ -411,12 +411,6 @@ export function readingTime(a: Article) {
   return Math.max(1, Math.round(words / 200));
 }
 
-export function relatedArticles(a: Article, pool: Article[], n = 3) {
-  const same = pool.filter((x) => x.slug !== a.slug && (x.category === a.category || x.type === a.type));
-  const rest = pool.filter((x) => x.slug !== a.slug && !same.includes(x));
-  return [...same, ...rest].slice(0, n);
-}
-
 /** Featured story first, then trending picks (demo flags, or simply the next newest). */
 export function pickHomepage(items: Article[]) {
   const featured = items.find((a) => a.featured) ?? items[0];

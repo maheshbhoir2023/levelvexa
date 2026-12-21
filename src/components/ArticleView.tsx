@@ -1,45 +1,39 @@
-import Link from "next/link";
 import ArticleCard, { categoryLabel } from "./ArticleCard";
 import ArticleImage from "./ArticleImage";
+import AdSlot, { adPosition } from "./ads/AdSlot";
+import Breadcrumbs from "./Breadcrumbs";
 import Icon from "./Icon";
+import JsonLd from "./JsonLd";
 import { CommentsPlaceholder, LikeButton, ShareButtons } from "./ArticleActions";
 import { Badge, DemoBadge, formatDate } from "./ui";
 import { type Article, readingTime, typeLabel } from "@/data/articles";
+import { getGame } from "@/data/games";
+import { splitForAd } from "@/lib/ads";
 import { siteUrl } from "@/lib/env";
 import { sanitizeArticleHtml } from "@/lib/sanitize";
+import { articleLd } from "@/lib/seo";
 
 /** Article detail layout, shared by the public page and the admin preview. */
-export default function ArticleView({ a, related, preview = false }: { a: Article; related: Article[]; preview?: boolean }) {
+export default async function ArticleView({ a, related, preview = false }: { a: Article; related: Article[]; preview?: boolean }) {
   const url = `${siteUrl}/news/${a.slug}`;
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "NewsArticle",
-    headline: a.title,
-    description: a.metaDescription || a.excerpt,
-    datePublished: a.date,
-    dateModified: a.updatedAt ?? a.date,
-    ...(a.image ? { image: [a.image] } : {}),
-    author: { "@type": "Person", name: a.author },
-    publisher: { "@type": "Organization", name: "LevelVexa" },
-    mainEntityOfPage: url,
-  };
+  const ads = !preview && !a.isDemo;
+  const html = a.html ? sanitizeArticleHtml(a.html) : "";
+  const adAt = ads ? await adPosition("in_article") : null;
+  const parts = adAt ? splitForAd(html, adAt) : null;
 
   return (
     <article>
-      {!preview && !a.isDemo && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      )}
+      {ads && <JsonLd data={articleLd(a)} />}
       <header className="wrap max-w-4xl pt-10 sm:pt-14">
-        <nav aria-label="Breadcrumb" className="text-sm text-mist">
-          <Link href="/" className="hover:text-white">
-            Home
-          </Link>{" "}
-          /{" "}
-          <Link href="/news" className="hover:text-white">
-            Gaming News
-          </Link>{" "}
-          / <span className="text-ink">{categoryLabel(a)}</span>
-        </nav>
+        <Breadcrumbs
+          ld={ads}
+          items={[
+            { name: "Home", path: "/" },
+            { name: "Gaming News", path: "/news" },
+            ...(getGame(a.category) ? [{ name: categoryLabel(a), path: `/games/${a.category}` }] : []),
+            { name: a.title, path: `/news/${a.slug}` },
+          ]}
+        />
         <div className="mt-5 flex flex-wrap gap-1.5">
           <Badge>{categoryLabel(a)}</Badge>
           <Badge tone="volt">{typeLabel[a.type]}</Badge>
@@ -79,14 +73,25 @@ export default function ArticleView({ a, related, preview = false }: { a: Articl
         {(!a.image || a.imageAlt) && <figcaption className="mt-2 text-xs text-mist">Original LevelVexa illustration{a.image ? ", not official artwork" : ""}.</figcaption>}
       </figure>
 
-      <div className="wrap mt-10 max-w-3xl">
+      <div className="wrap relative mt-10 max-w-3xl">
+        {ads && (
+          <div className="absolute inset-y-0 left-full hidden w-[300px] min-[1480px]:block">
+            <AdSlot place="article_sidebar" minWidth={1480} className="sticky top-24 !mt-0" />
+          </div>
+        )}
         {a.isDemo && (
           <p className="mb-8 rounded-xl border border-amber-300/30 bg-amber-400/5 p-4 text-sm text-amber-100">
             Demo article shown until the first real stories are published.
           </p>
         )}
-        {a.html ? (
-          <div className="article-body" dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(a.html) }} />
+        {parts ? (
+          <>
+            <div className="article-body" dangerouslySetInnerHTML={{ __html: parts[0] }} />
+            <AdSlot place="in_article" />
+            <div className="article-body" dangerouslySetInnerHTML={{ __html: parts[1] }} />
+          </>
+        ) : html ? (
+          <div className="article-body" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
           <div className="space-y-5 text-[17px] leading-[1.75] text-ink/90">
             {a.body.map((p, i) =>

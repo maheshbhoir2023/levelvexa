@@ -1,13 +1,13 @@
-import type { Metadata } from "next";
 import NewsExplorer from "@/components/NewsExplorer";
 import { PageHero } from "@/components/ui";
 import { getPublishedArticles, toCards } from "@/lib/content";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Reviews",
   description: "Game and gaming gear reviews with a clear, consistent scoring policy.",
-  alternates: { canonical: "/reviews" },
-};
+  path: "/reviews",
+});
 
 export default async function ReviewsPage() {
   const items = (await getPublishedArticles()).filter((a) => a.type === "review");

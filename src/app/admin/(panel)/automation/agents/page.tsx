@@ -8,8 +8,11 @@ import { formatIST } from "@/lib/time";
 
 export const metadata: Metadata = { title: "AI Agents" };
 
+/** The growth, social and newsletter jobs have their own switches in the Growth Center. */
+type NewsAgent = Exclude<AgentName, "approval" | "growth" | "social" | "newsletter">;
+
 /** What each agent does, and what happens when it is disabled. In working order. */
-const about: Record<Exclude<AgentName, "approval">, [does: string, off: string]> = {
+const about: Record<NewsAgent, [does: string, off: string]> = {
   research: ["Finds fresh gaming news in trusted websites, RSS feeds and web search.", "No new stories are collected."],
   verification: ["Opens the sources, compares them and gives every story a confidence score.", "No articles are written, because nothing may be written without a check."],
   writing: ["Writes an original English article from the confirmed facts.", "Stories wait until you enable it again."],
@@ -20,7 +23,7 @@ const about: Record<Exclude<AgentName, "approval">, [does: string, off: string]>
   monitoring: ["Watches every job and the budget, and warns you about problems.", "No warnings are sent. The budget limits still work."],
 };
 
-const text = (name: AgentName) => (name === "approval" ? ["", ""] : about[name]);
+const text = (name: AgentName) => about[name as NewsAgent] ?? ["", ""];
 
 export default async function Page() {
   const agents = await listAgents();
