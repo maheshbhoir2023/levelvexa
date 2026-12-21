@@ -5,6 +5,7 @@ Premium gaming media website. Next.js 16 · TypeScript · Tailwind CSS 4 · Supa
 - **Phase 1:** public website (homepage, news, games, reviews, esports, community, store, info pages).
 - **Phase 2:** database, admin dashboard and editorial workflow. Every article needs explicit admin approval before it can be published or scheduled.
 - **Phase 3:** AI news automation: daily research at 8:00 AM IST, source and duplicate checks, AI drafts, original pictures, logs and approval notifications. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
+- **Phase 4:** affiliate gaming store: products, safe "View Deal" links, price rules, click statistics and imported commission reports. Setup: [docs/AFFILIATE_STORE.md](docs/AFFILIATE_STORE.md).
 
 ## Run locally
 
@@ -24,6 +25,7 @@ Without Supabase variables the public site still runs and shows the labelled dem
 | `npm run typecheck` | Route types + TypeScript |
 | `npm run test:db` | Runs all migrations on an in-memory Postgres (PGlite) and tests RLS, workflow, scheduling, soft delete and storage policies |
 | `npm run test:news` | Tests the news feeds, dates, source checks, copying, duplicate detection and images |
+| `npm run test:store` | Tests affiliate links, filters, prices, CSV files and shop API answers |
 
 **Setup guide:** [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md). It covers migrations, the admin bootstrap, env vars, the test checklist and deployment.
 
@@ -54,6 +56,17 @@ Research ▶ duplicate check ▶ source verification ▶ writing ▶ duplicate c
 - Every step is logged (**Logs** tab). The robot account cannot approve, schedule or publish.
 - It needs a Claude API key and the robot's login. See [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md) and `.env.example`.
 
+## Affiliate store (Phase 4)
+
+```
+Product page ▶ /go/<product> ▶ check product, shop and website ▶ save click ▶ unchanged affiliate link
+```
+
+- A product is public only if it is active, its affiliate program is approved and its link goes to a registered website.
+- Amazon and Flipkart prices can come only from their official APIs. Old prices are hidden. Discounts are calculated, never typed.
+- Commission figures come only from imported reports, never from clicks.
+- There is no checkout, and no payment details are collected.
+
 ## Security model
 
 - Row Level Security on every table. Admin rights come from `profiles.role`, which can only be changed in the Supabase Dashboard or SQL Editor.
@@ -69,6 +82,9 @@ src/app/admin/           Admin login, dashboard, article editor, workflow pages,
 src/app/admin/actions.ts Server actions (auth, save, workflow, scheduler, categories)
 src/app/api/health/      Health check
 src/app/api/automation/  Endpoint for the daily schedule (protected by CRON_SECRET)
+src/app/go/              "View Deal" redirect and click counting
+src/app/api/store/       Endpoint for scheduled price updates (protected by CRON_SECRET)
+src/lib/store/           Store rules, shop APIs, prices, validation
 src/lib/news/            News agents: research, checks, writing, images, pipeline
 src/components/          Public UI components
 src/components/admin/    Admin UI (sidebar, tables, editor, workflow dialogs, image upload)
@@ -77,5 +93,7 @@ src/proxy.ts             Admin route guard
 supabase/migrations/     SQL migrations (run in order)
 scripts/test-db.mjs      Database test suite
 scripts/test-news.mjs    News automation test suite
+scripts/test-store.mjs   Store test suite
 docs/SUPABASE_SETUP.md   Setup guide
+docs/AFFILIATE_STORE.md  Store setup guide
 ```

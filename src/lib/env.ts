@@ -15,6 +15,10 @@ export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://levelvexa.c
 export const IMAGE_BUCKET = "article-images";
 export const imagePublicPrefix = `${supabaseUrl}/storage/v1/object/public/${IMAGE_BUCKET}/`;
 
+/** Bucket for permitted product pictures (created by migration 012). */
+export const PRODUCT_BUCKET = "product-images";
+export const productImagePrefix = `${supabaseUrl}/storage/v1/object/public/${PRODUCT_BUCKET}/`;
+
 // Fail fast if a secret key was put in a public variable by mistake.
 if (supabaseKey) {
   const looksSecret =

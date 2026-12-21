@@ -8,11 +8,14 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 const TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const MAX_BYTES = 5 * 1024 * 1024;
 
+type Target = { bucket: string; folder: string; id: string; hint: string; alt: string; contain?: boolean };
+const articleTarget: Target = { bucket: IMAGE_BUCKET, folder: "articles", id: "featured-file", hint: "1600×900 recommended", alt: "Featured image preview" };
+
 /**
- * Uploads a featured image straight to Supabase Storage with the admin's session.
+ * Uploads an image straight to Supabase Storage with the admin's session.
  * Storage policies only allow admins to upload; the bucket itself enforces type and size.
  */
-export default function ImageUpload({ value, onChange, error }: { value: string; onChange: (url: string) => void; error?: string }) {
+export default function ImageUpload({ value, onChange, error, target = articleTarget }: { value: string; onChange: (url: string) => void; error?: string; target?: Target }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -27,14 +30,14 @@ export default function ImageUpload({ value, onChange, error }: { value: string;
     try {
       const supabase = getSupabaseBrowserClient();
       const now = new Date();
-      const path = `articles/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}.${ext}`;
-      const { error: upErr } = await supabase.storage.from(IMAGE_BUCKET).upload(path, file, {
+      const path = `${target.folder}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from(target.bucket).upload(path, file, {
         contentType: file.type,
         cacheControl: "31536000",
         upsert: false,
       });
       if (upErr) throw upErr;
-      onChange(supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl);
+      onChange(supabase.storage.from(target.bucket).getPublicUrl(path).data.publicUrl);
     } catch (e) {
       setMsg(e instanceof Error ? `Upload failed: ${e.message}` : "Upload failed.");
     } finally {
@@ -58,23 +61,23 @@ export default function ImageUpload({ value, onChange, error }: { value: string;
       >
         {value ? (
           // eslint-disable-next-line @next/next/no-img-element -- preview of a just-uploaded image
-          <img src={value} alt="Featured image preview" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={value} alt={target.alt} className={`absolute inset-0 h-full w-full ${target.contain ? "bg-white object-contain" : "object-cover"}`} />
         ) : (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-mist">
             <Icon name="image" size={32} className="text-neon-soft" />
             <p>Drag an image here or choose a file</p>
-            <p className="text-xs">JPG, PNG or WebP · up to 5 MB · 1600×900 recommended</p>
+            <p className="text-xs">JPG, PNG or WebP · up to 5 MB · {target.hint}</p>
           </div>
         )}
         {busy && <div className="absolute inset-0 grid place-items-center bg-void/70 text-sm font-semibold">Uploading...</div>}
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <label htmlFor="featured-file" className="btn btn-ghost h-10 cursor-pointer text-sm">
+        <label htmlFor={target.id} className="btn btn-ghost h-10 cursor-pointer text-sm">
           <Icon name="image" size={16} /> {value ? "Replace image" : "Choose image"}
         </label>
         <input
           ref={input}
-          id="featured-file"
+          id={target.id}
           type="file"
           accept="image/jpeg,image/png,image/webp"
           className="sr-only"

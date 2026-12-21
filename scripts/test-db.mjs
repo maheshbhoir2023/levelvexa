@@ -504,5 +504,196 @@ await test("image information is saved, not public, and cleared when the picture
   eq(await read(), { image_alt: null, image_info: null });
 });
 
+// ---------------------------------------------------------------------------
+console.log("Affiliate store (Phase 4)");
+// ---------------------------------------------------------------------------
+const storeId = async (code) => (await one(ADMIN, `select id from public.affiliate_stores where provider_code = '${code}'`)).id;
+const AMZ = await storeId("amazon_in");
+const FK = await storeId("flipkart");
+const MYN = await storeId("myntra");
+const pcat = async (slug) => (await one("anon", `select id from public.product_categories where slug = '${slug}'`)).id;
+const HEAD = await pcat("headphones");
+async function product(who, slug, extra = {}) {
+  const row = { product_name: "Test " + slug, slug, category_id: HEAD, store_id: MYN, affiliate_url: "https://www.myntra.com/p/1?aff=x", is_active: true, ...extra };
+  const k = Object.keys(row);
+  return (await one(who, `insert into public.affiliate_products (${k}) values (${k.map((_, i) => "$" + (i + 1))}) returning id`, Object.values(row))).id;
+}
+const seen = (slug) => one("anon", `select * from public.store_products where slug = '${slug}'`);
+const approve = (id, status = "approved") => q(ADMIN, `update public.affiliate_stores set affiliate_program_status = '${status}' where id = '${id}'`);
+const click = (slug, session = null, source = null, count = true) =>
+  one("anon", `select * from public.record_affiliate_click($1, $2, $3, $4)`, [slug, session, source, count]);
+const clicks = async () => (await one(ADMIN, `select count(*)::int n from public.affiliate_clicks`)).n;
+
+await test("nine categories and three stores exist; no programme is pre-approved", async () => {
+  eq((await q("anon", `select slug from public.product_categories`)).length, 9);
+  eq(await q(ADMIN, `select provider_code, affiliate_program_status s from public.affiliate_stores order by 1`), [
+    { provider_code: "amazon_in", s: "not_applied" }, { provider_code: "flipkart", s: "not_applied" }, { provider_code: "myntra", s: "not_applied" }]);
+});
+await test("only admins create, edit and delete products, stores and categories", async () => {
+  for (const who of [USER, BOT]) {
+    await rejects(product(who, "hack-1"), /row-level security|Choose a store/);
+    eq((await q(who, `select id from public.affiliate_stores`)).length, 0);
+    await rejects(q(who, `insert into public.product_categories (name, slug) values ('x','xx')`), /row-level security/);
+  }
+  for (const t of ["affiliate_products", "affiliate_stores", "affiliate_clicks", "affiliate_conversion_reports"])
+    await rejects(q("anon", `select * from public.${t}`), /permission denied/);
+  const id = await product(ADMIN, "admin-made");
+  await q(ADMIN, `update public.affiliate_products set product_name = 'Renamed product' where id = '${id}'`);
+  eq((await one(ADMIN, `select product_name n, store_name s from public.affiliate_products where id = '${id}'`)), { n: "Renamed product", s: "Myntra" });
+  eq((await q(USER, `delete from public.affiliate_products where id = '${id}' returning id`)).length, 0);
+  eq((await q(ADMIN, `delete from public.affiliate_products where id = '${id}' returning id`)).length, 1);
+});
+await test("links can only go to registered websites of the store", async () => {
+  for (const url of [
+    "http://www.myntra.com/x", "https://evil.com/?u=https://myntra.com", "https://myntra.com.evil.com/x", "https://notmyntra.com/x",
+    "https://myntra.com@evil.com/x", "https://evil.com\\@myntra.com", "https://myntra.com:8443/x", "javascript:alert(1)", "//myntra.com/x", "https://myntra.com/a b", "https://www.amazon.in/dp/B000",
+  ]) await rejects(product(ADMIN, "bad-link", { affiliate_url: url }), /registered website/);
+  await rejects(product(ADMIN, "no-link", { affiliate_url: null }), /link_chk/);
+  await product(ADMIN, "draft-no-link", { affiliate_url: null, is_active: false });
+});
+await test("products are public only when active and the programme is approved", async () => {
+  const id = await product(ADMIN, "headset-a");
+  eq(await seen("headset-a"), undefined, "not approved yet");
+  eq(await click("headset-a"), undefined);
+  await approve(MYN);
+  const v = await seen("headset-a");
+  eq([v.category_slug, v.store_name, "affiliate_url" in v], ["headphones", "Myntra", false]);
+  await q(ADMIN, `update public.affiliate_products set is_active = false where id = '${id}'`);
+  eq([await seen("headset-a"), await click("headset-a")], [undefined, undefined], "deactivated");
+  await q(ADMIN, `update public.affiliate_products set is_active = true where id = '${id}'`);
+  await approve(MYN, "suspended");
+  eq([await seen("headset-a"), await click("headset-a")], [undefined, undefined], "suspended");
+  await approve(MYN);
+  await q(ADMIN, `update public.product_categories set is_active = false where id = '${HEAD}'`);
+  eq(await seen("headset-a"), undefined, "hidden category");
+  await q(ADMIN, `update public.product_categories set is_active = true where id = '${HEAD}'`);
+});
+await test("a link that is no longer registered stops working", async () => {
+  await q(ADMIN, `update public.affiliate_stores set allowed_domains = array['other.com'] where id = '${MYN}'`);
+  eq([await seen("headset-a"), await click("headset-a")], [undefined, undefined]);
+  await q(ADMIN, `update public.affiliate_stores set allowed_domains = array['myntra.com'] where id = '${MYN}'`);
+  if (!(await seen("headset-a"))) throw new Error("should be back");
+});
+await test("store disclosures are public only for approved programmes", async () => {
+  eq((await q("anon", `select provider_code from public.store_disclosures`)).map((r) => r.provider_code), ["myntra"]);
+});
+await test("a click returns the exact link and is recorded; double clicks count once", async () => {
+  const url = "https://www.myntra.com/p/2?aff=LV-1&Sub=A%20b&u=https%3A%2F%2Fx.y";
+  await product(ADMIN, "headset-b", { affiliate_url: url });
+  const n = await clicks();
+  const sid = "11111111-1111-4111-8111-111111111111";
+  eq((await click("headset-b", sid, "instagram")).affiliate_url, url);
+  await click("headset-b", sid, "instagram");
+  eq(await clicks(), n + 1);
+  eq((await click("headset-b", null, "Bad Source<script>")).affiliate_url, url);
+  eq((await click("headset-b", null, null, false)).affiliate_url, url, "bot: link but no count");
+  eq(await clicks(), n + 2);
+  const r = await q(ADMIN, `select campaign_source c, destination_provider d, store_id = '${MYN}' s, anonymous_session_id a from public.affiliate_clicks order by id desc limit 2`);
+  eq(r, [{ c: null, d: "myntra", s: true, a: null }, { c: "instagram", d: "myntra", s: true, a: sid }]);
+});
+await test("a flood of clicks is capped", async () => {
+  const n = await clicks();
+  for (let i = 0; i < 70; i++) await click("headset-a");
+  const added = (await clicks()) - n;
+  if (added > 60) throw new Error(`${added} clicks recorded`);
+});
+await test("visitors cannot write or change clicks or reports", async () => {
+  for (const who of ["anon", USER, BOT, ADMIN]) {
+    await rejects(q(who, `insert into public.affiliate_clicks (destination_provider) values ('x')`), /permission denied/);
+    await rejects(q(who, `insert into public.affiliate_conversion_reports (store_id, report_date, import_source) values ('${MYN}', current_date, 'fake')`), /permission denied/);
+  }
+  eq((await q(USER, `select id from public.affiliate_clicks`)).length, 0);
+});
+await test("Amazon and Flipkart prices cannot be typed in, even by an admin", async () => {
+  const amazon = { store_id: AMZ, affiliate_url: "https://www.amazon.in/dp/B0TEST0001?tag=lv-21", external_id: "B0TEST0001" };
+  await rejects(product(ADMIN, "amz-typed", { ...amazon, current_price: 999, price_source: "manual" }), /official API/);
+  await rejects(product(ADMIN, "amz-typed", { ...amazon, current_price: 999, price_source: "amazon_api" }), /cannot be edited/);
+  await rejects(q(ADMIN, `update public.affiliate_stores set price_policy = 'any', price_max_age_hours = 100 where id = '${FK}' returning 1/(case when price_policy = 'api_only' and price_max_age_hours = 24 then 0 else 1 end)`), /division by zero/);
+  await product(ADMIN, "amz-a", amazon);
+});
+await test("API prices: only the robot or an admin, correct discount, real time stamp", async () => {
+  await approve(AMZ);
+  const id = (await one(ADMIN, `select id from public.affiliate_products where slug = 'amz-a'`)).id;
+  const apply = (who, ...a) => q(who, `select public.store_apply_price($1,$2,$3,$4,$5,$6,$7,$8)`, [id, ...a]);
+  await rejects(apply(USER, "amazon_api", 1, null, "INR", null, null, null), /Not authorized/);
+  await rejects(apply("anon", "amazon_api", 1, null, "INR", null, null, null), /permission denied/);
+  await rejects(apply(BOT, "flipkart_api", 1, null, "INR", null, null, null), /cannot set prices/);
+  await rejects(apply(BOT, "network_feed", 1, null, "INR", null, null, null), /official API/);
+  eq((await q(BOT, `select external_id from public.store_products_due(6, 50)`)).map((r) => r.external_id), ["B0TEST0001"]);
+  await apply(BOT, "amazon_api", 1499, 2999, "INR", "in_stock", "https://m.media-amazon.com/images/I/x.jpg", null);
+  const v = await seen("amz-a");
+  eq([Number(v.current_price), Number(v.original_price), v.discount_percentage, v.availability_status, v.image_source], [1499, 2999, 50, "in_stock", "api"]);
+  eq((await q(BOT, `select id from public.store_products_due(6, 50)`)).length, 0, "not due again");
+  await q(ADMIN, `update public.affiliate_products set product_name = 'Better name' where id = '${id}'`);
+  eq(Number((await seen("amz-a")).current_price), 1499, "normal edits keep the price");
+  await rejects(q(ADMIN, `update public.affiliate_products set current_price = 1 where id = '${id}'`), /cannot be edited/);
+  await rejects(q(ADMIN, `update public.affiliate_products set price_updated_at = now() where id = '${id}'`), /cannot be edited/);
+  await rejects(q(ADMIN, `update public.affiliate_products set discount_percentage = 90 where id = '${id}'`), /generated column|can only be updated to DEFAULT/);
+});
+// moves a time stamp into the past, which only the database owner can do
+const age = (slug, hours) => db.exec(`alter table public.affiliate_products disable trigger all;
+  update public.affiliate_products set price_updated_at = now() - interval '${hours} hours', image_updated_at = now() - interval '${hours} hours' where slug = '${slug}';
+  alter table public.affiliate_products enable trigger all;`);
+await test("old prices, discounts and store pictures are hidden, the product stays", async () => {
+  await age("amz-a", 24);
+  const v = await seen("amz-a");
+  eq([v.current_price, v.original_price, v.discount_percentage, v.price_updated_at, v.product_image_url, v.availability_status], [null, null, null, null, null, "unknown"]);
+});
+await test("a failed price update keeps the old price and records the problem", async () => {
+  const id = (await one(ADMIN, `select id from public.affiliate_products where slug = 'amz-a'`)).id;
+  await q(BOT, `select public.store_apply_price('${id}', null, null, null, null, null, null, 'API error 429')`);
+  eq(await one(ADMIN, `select current_price::int p, price_error e from public.affiliate_products where id = '${id}'`), { p: 1499, e: "API error 429" });
+});
+await test("another product ID clears the old API price and picture", async () => {
+  await q(ADMIN, `update public.affiliate_products set external_id = 'B0TEST0002' where slug = 'amz-a'`);
+  eq(await one(ADMIN, `select current_price p, product_image_url i, price_error e from public.affiliate_products where slug = 'amz-a'`), { p: null, i: null, e: null });
+});
+await test("checked prices: allowed for other stores, time set by the database", async () => {
+  await product(ADMIN, "shirt-a", { current_price: 800, original_price: 1000, price_source: "manual", price_updated_at: "2020-01-01", availability_status: "in_stock" });
+  eq((await seen("shirt-a")).discount_percentage, 20);
+  await rejects(product(ADMIN, "shirt-b", { current_price: 800, original_price: 700, price_source: "manual" }), /original_chk/);
+  await rejects(product(ADMIN, "shirt-c", { current_price: 800 }), /needs a source/);
+  await rejects(product(ADMIN, "shirt-c", { current_price: 800, price_source: "network_feed" }), /cannot be edited/);
+  await age("shirt-a", 30);
+  await q(ADMIN, `update public.affiliate_products set product_name = 'New shirt name' where slug = 'shirt-a'`);
+  eq((await seen("shirt-a")).current_price, null, "an edit does not refresh a price");
+  await q(ADMIN, `update public.affiliate_products set price_updated_at = now() where slug = 'shirt-a'`);
+  eq(Number((await seen("shirt-a")).current_price), 800, "confirmed again");
+});
+await test("uploaded pictures need a permission note; store pictures cannot be entered", async () => {
+  await rejects(product(ADMIN, "img-a", { product_image_url: "https://x.supabase.co/a.webp", image_source: "upload" }), /image_chk/);
+  await rejects(product(ADMIN, "img-a", { product_image_url: "https://m.media-amazon.com/a.jpg", image_source: "api" }), /official API/);
+  await product(ADMIN, "img-a", { product_image_url: "https://x.supabase.co/a.webp", image_source: "upload", image_license: "Own photo" });
+});
+await test("only admins upload product images", async () => {
+  await q(ADMIN, `insert into storage.objects (bucket_id, name) values ('product-images', 'products/a.webp')`);
+  for (const who of ["anon", USER, BOT]) await rejects(q(who, `insert into storage.objects (bucket_id, name) values ('product-images', 'products/b.webp')`), /row-level security/);
+});
+await test("reports: admin only, no double counting, no foreign products or future dates", async () => {
+  const pid = (await one(ADMIN, `select id from public.affiliate_products where slug = 'shirt-a'`)).id;
+  const imp = (who, rows, store = MYN) => one(who, `select public.admin_import_affiliate_report($1, 'Network report: a.csv', $2) n`, [store, JSON.stringify(rows)]);
+  const day = { report_date: "2026-01-05", clicks: 10, conversions: 1, commission_amount: 12.5, currency: "INR" };
+  await rejects(imp(USER, [day]), /Not authorized/);
+  await rejects(imp("anon", [day]), /permission denied/);
+  eq((await imp(ADMIN, [{ ...day, product_id: pid }, { ...day, product_id: pid }, day])).n, 2, "same product and day are added up");
+  await imp(ADMIN, [{ ...day, product_id: pid }, { ...day, product_id: pid }, day]);
+  eq(await one(ADMIN, `select count(*)::int n, sum(commission_amount)::float c, sum(conversions)::int v from public.affiliate_conversion_reports`), { n: 2, c: 37.5, v: 3 });
+  await rejects(imp(ADMIN, [{ ...day, product_id: pid }], AMZ), /another store/);
+  await rejects(imp(ADMIN, [{ ...day, report_date: "2999-01-01" }]), /future/);
+});
+await test("click statistics add up and are admin only", async () => {
+  await rejects(q(USER, `select public.admin_click_stats(30)`), /Not authorized/);
+  const s = (await one(ADMIN, `select public.admin_click_stats(30) s`)).s;
+  const n = await clicks();
+  const sum = (a) => a.reduce((t, x) => t + x.clicks, 0);
+  eq([s.total, s.daily.length, sum(s.daily), sum(s.stores), sum(s.products), sum(s.categories), sum(s.sources), s.sessions], [n, 30, n, n, n, n, n, 1]);
+  eq((await seen("headset-a")).trending_rank, 1);
+});
+await test("deleting a product keeps its clicks in the statistics", async () => {
+  const n = await clicks();
+  await q(ADMIN, `delete from public.affiliate_products where slug = 'headset-b'`);
+  eq(await clicks(), n);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 process.exit(failures.length ? 1 : 0);

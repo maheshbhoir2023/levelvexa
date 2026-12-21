@@ -1,4 +1,4 @@
-// DEMO CONTENT — community posts, upcoming titles and store categories are samples for Phase 1.
+// DEMO CONTENT — community posts and upcoming titles are samples for Phase 1.
 // Upcoming game names below are fictional placeholders, not real announcements.
 
 export const site = {
@@ -41,41 +41,6 @@ export const upcoming = [
   { title: "Starline Tactics", genre: "Turn-based strategy", date: "2027", platforms: ["PC", "Mobile"], hue: 180, variant: "shards" as const },
 ];
 
-export const storeCategories = [
-  {
-    slug: "headphones",
-    name: "Gaming Headphones",
-    icon: "headphones" as const,
-    tips: ["Comfort for long sessions", "Clear detachable mic", "Wired vs wireless latency"],
-  },
-  {
-    slug: "keyboards",
-    name: "Gaming Keyboards",
-    icon: "keyboard" as const,
-    tips: ["Switch type and feel", "Full size, TKL or 60%", "On-board memory"],
-  },
-  {
-    slug: "mouse",
-    name: "Gaming Mouse",
-    icon: "mouse" as const,
-    tips: ["Weight and shape", "Sensor accuracy", "Grip style fit"],
-  },
-  {
-    slug: "chairs",
-    name: "Gaming Chairs",
-    icon: "chair" as const,
-    tips: ["Lumbar support", "Adjustable armrests", "Breathable material"],
-  },
-  {
-    slug: "controllers",
-    name: "Gaming Controllers",
-    icon: "controller" as const,
-    tips: ["Platform compatibility", "Back paddles", "Battery life"],
-  },
-];
-
-export const retailers = ["Amazon", "Flipkart", "Myntra"];
-
 export const footerLinks = [
   { href: "/about", label: "About Us" },
   { href: "/contact", label: "Contact" },
@@ -83,4 +48,5 @@ export const footerLinks = [
   { href: "/terms", label: "Terms" },
   { href: "/copyright-policy", label: "Copyright Policy" },
   { href: "/affiliate-disclosure", label: "Affiliate Disclosure" },
+  { href: "/affiliate-terms", label: "Affiliate Terms" },
 ];

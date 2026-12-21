@@ -27,7 +27,11 @@ export const infoPages: Record<string, { title: string; intro: string; sections:
     sections: [
       { h: "Information we collect", p: "We collect the information you choose to give us, such as your email address for the newsletter or account details, and basic analytics about how the site is used." },
       { h: "How we use it", p: "We use your information to run the site, send emails you asked for, improve our content and keep the community safe." },
-      { h: "Cookies and affiliates", p: "Partner retailers may set cookies when you click an affiliate link so that a purchase can be credited to LevelVexa." },
+      { h: "Store links and click counting", p: "When you press a View Deal button, we record the product, the shop, the time and, if known, the page or campaign you came from. We do not record your name, email address or IP address with the click. This tells us which products are useful." },
+      { h: "Anonymous visit number", p: "Only if you press Allow in the store, we add a random number to your clicks, so that we can count visits instead of single clicks. It is kept in a cookie for 30 minutes and cannot identify you. We do not use it if your browser sends a Global Privacy Control or Do Not Track signal. You can change your choice at any time with the button Store privacy choice at the bottom of every store page." },
+      { h: "Affiliate shops and cookies", p: "After you press View Deal you are on the website of the shop, for example Amazon, Flipkart or Myntra. The shop and its affiliate network can set their own cookies, so that a purchase can be credited to LevelVexa, and their own privacy policies apply. We do not set cookies for them, and we receive only summary reports without names." },
+      { h: "How long we keep clicks", p: "Click records are deleted after 13 months." },
+      { h: "Payments", p: "LevelVexa does not sell products and never asks for payment details. You pay only on the website of the shop." },
       { h: "Your choices", p: "You can unsubscribe from emails at any time and request access to or deletion of your data by contacting us." },
     ],
   },
@@ -51,11 +55,23 @@ export const infoPages: Record<string, { title: string; intro: string; sections:
   },
   "affiliate-disclosure": {
     title: "Affiliate Disclosure",
-    intro: "Some links on LevelVexa are affiliate links.",
+    intro: "LevelVexa participates in affiliate marketing programs. We may earn a commission when you purchase through qualifying links on our website, at no additional cost to you.",
     sections: [
-      { h: "How it works", p: "When you buy a product through certain links on our site, such as links to Amazon, Flipkart or Myntra, we may earn a small commission at no extra cost to you." },
-      { h: "Amazon Associates", p: "As an Amazon Associate, LevelVexa earns from qualifying purchases. (Add this statement once you are approved for the Amazon Associates program.)" },
+      { h: "How it works", p: "The View Deal buttons in our store are affiliate links. They open the website of a shop. If you buy there, the shop may pay us a commission. The price for you stays the same." },
+      { h: "Prices", p: "We show a price only if it comes from the shop, from its authorised feed or from a check by our editors, together with the time of the last update. Older prices are hidden. The price on the website of the shop at the time of purchase always applies." },
       { h: "Our promise", p: "Commissions never influence our reviews or recommendations. We only recommend products we believe are worth considering." },
+    ],
+  },
+  "affiliate-terms": {
+    title: "Affiliate Terms",
+    intro: "How our gaming store works and who is responsible for what. Template: review with a legal professional before launch.",
+    sections: [
+      { h: "We are not the seller", p: "LevelVexa shows products of other shops. There is no shopping cart or checkout on our website. Your contract for a purchase is with the shop, which is responsible for payment, delivery, returns, refunds and warranty." },
+      { h: "Prices and availability", p: "Prices, discounts and availability can change at any time. The details on the website of the shop at the time of purchase apply. If no current price is available, we show none." },
+      { h: "Discounts", p: "A discount is the difference between two prices supplied by the same source. We do not calculate discounts from our own estimates." },
+      { h: "Product pictures", p: "Product pictures come from the official interfaces of the shops or are used with permission. Otherwise we show our own illustrations." },
+      { h: "Brands", p: "Product names, brands and shop names belong to their owners. Showing a product does not mean that the brand or the shop supports LevelVexa." },
+      { h: "Questions about a link", p: "If a link does not work or a detail is wrong, write to contact@levelvexa.com." },
     ],
   },
 };

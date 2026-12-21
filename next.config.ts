@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// Featured images are served from Supabase Storage (public bucket "article-images").
+// Article and product images are served from Supabase Storage (two public buckets).
 const supabaseHost = (() => {
   try {
     return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname;
@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   images: {
     remotePatterns: supabaseHost
-      ? [{ protocol: "https", hostname: supabaseHost, pathname: "/storage/v1/object/public/article-images/**" }]
+      ? ["article-images", "product-images"].map((b) => ({ protocol: "https" as const, hostname: supabaseHost, pathname: `/storage/v1/object/public/${b}/**` }))
       : [],
   },
   async headers() {

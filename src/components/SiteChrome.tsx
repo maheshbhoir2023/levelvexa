@@ -1,5 +1,6 @@
 import Header from "./Header";
 import Footer from "./Footer";
+import CampaignMemory from "./store/CampaignMemory";
 import { getPublishedArticles } from "@/lib/content";
 
 /** Public site frame: skip link, demo notice (only while demo content is shown), header and footer. */
@@ -16,6 +17,7 @@ export default async function SiteChrome({ children }: { children: React.ReactNo
         </div>
       )}
       <Header />
+      <CampaignMemory />
       <main id="main" className="flex-1">
         {children}
       </main>

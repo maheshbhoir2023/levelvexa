@@ -33,6 +33,8 @@ The files are in `supabase/migrations/`:
 
 Migrations 7 to 11 are for news automation. Run them in the order given in [NEWS_AUTOMATION.md](NEWS_AUTOMATION.md).
 
+Migrations 12 and 13 are for the affiliate store. See [AFFILIATE_STORE.md](AFFILIATE_STORE.md).
+
 **Option A: SQL Editor (no tools needed).** Open **SQL Editor → New query**. Paste each file in order and click **Run**. Every file must succeed before you run the next one.
 
 **Option B: Supabase CLI.**
@@ -102,7 +104,7 @@ Restart `npm run dev` after you change `.env.local`.
 Automated database tests run without a Supabase project, on an in-memory Postgres:
 
 ```bash
-npm run test:db      # 51 checks: RLS, workflow, scheduling, soft delete, storage policies, news automation
+npm run test:db      # 71 checks: RLS, workflow, scheduling, soft delete, storage policies, news automation, store
 npm run lint
 npm run build
 ```

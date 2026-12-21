@@ -3,11 +3,13 @@ import Artwork from "./Artwork";
 import ArticleCard, { categoryLabel } from "./ArticleCard";
 import ArticleImage from "./ArticleImage";
 import Icon from "./Icon";
-import ProductIcon from "./ProductIcon";
+import { AffiliateNote, CategoryGrid, ProductGrid } from "./store/ProductCard";
 import { Badge, DemoBadge, SectionHeading, formatDate } from "./ui";
 import { type Article, readingTime } from "@/data/articles";
 import { games } from "@/data/games";
-import { activity, discussions, retailers, storeCategories, upcoming } from "@/data/site";
+import { activity, discussions, upcoming } from "@/data/site";
+import { getStore } from "@/lib/store/data";
+import { filterProducts } from "@/lib/store/rules";
 
 export function Hero({ a }: { a?: Article }) {
   if (!a) {
@@ -177,27 +179,20 @@ export function Community() {
   );
 }
 
-export function Store() {
+export async function Store() {
+  const { categories, products, isDemo } = await getStore();
+  const picks = filterProducts(products, {}).slice(0, 4);
   return (
     <section className="wrap mt-20">
-      <SectionHeading title="Gaming store" intro="Gear picks compared across trusted retailers." href="/store" linkLabel="Visit store" />
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-        {storeCategories.map((c) => (
-          <Link key={c.slug} href={`/store#${c.slug}`} className="group card flex flex-col items-center p-5 text-center">
-            <div className="grid aspect-square w-full max-w-[120px] place-items-center rounded-2xl bg-[radial-gradient(circle,#b14dff2e,transparent_70%)]">
-              <ProductIcon kind={c.icon} className="w-20 text-neon-soft transition-colors group-hover:text-volt-soft" />
-            </div>
-            <h3 className="mt-3 font-display font-semibold leading-tight">{c.name}</h3>
-            <p className="mt-1 text-xs text-mist">Compare deals</p>
-          </Link>
-        ))}
-      </div>
-      <p className="mt-4 text-sm text-mist">
-        Deals from {retailers.join(", ")} arrive in a later phase. LevelVexa may earn a commission from qualifying purchases.{" "}
-        <Link href="/affiliate-disclosure" className="text-neon-soft hover:underline">
-          Affiliate disclosure
-        </Link>
-      </p>
+      <SectionHeading title="Gaming store" intro="Gear up. Game better. Picks from trusted shops." href="/store" linkLabel="Visit store" />
+      <CategoryGrid categories={categories} />
+      {picks.length > 0 && (
+        <>
+          <h3 className="mb-4 mt-10 flex items-center gap-2 font-display text-xl font-bold">Store picks {isDemo && <DemoBadge />}</h3>
+          <ProductGrid products={picks} placement="home" />
+        </>
+      )}
+      <AffiliateNote className="mt-5" />
     </section>
   );
 }

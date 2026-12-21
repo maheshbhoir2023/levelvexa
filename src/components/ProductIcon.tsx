@@ -1,5 +1,5 @@
 /** Original line-art illustrations for store categories. */
-export type ProductKind = "headphones" | "keyboard" | "mouse" | "chair" | "controller";
+export type ProductKind = "headphones" | "keyboard" | "mouse" | "chair" | "controller" | "monitor" | "laptop" | "accessory" | "fashion";
 
 const art: Record<ProductKind, React.ReactNode> = {
   headphones: (
@@ -40,6 +40,32 @@ const art: Record<ProductKind, React.ReactNode> = {
       <path d="M30 46v12M24 52h12" />
       <circle cx="68" cy="47" r="3" />
       <circle cx="76" cy="55" r="3" />
+    </>
+  ),
+  monitor: (
+    <>
+      <rect x="10" y="20" width="80" height="48" rx="5" />
+      <path d="M50 68v14M32 84h36M22 56l14-14 10 9 18-18" />
+    </>
+  ),
+  laptop: (
+    <>
+      <path d="M22 24h56a4 4 0 0 1 4 4v36H18V28a4 4 0 0 1 4-4Z" />
+      <path d="M8 64h84l-5 12H13L8 64ZM42 70h16M36 44h28" />
+    </>
+  ),
+  accessory: (
+    <>
+      <rect x="10" y="26" width="80" height="54" rx="8" />
+      <path d="M62 38c-7 0-10 5-10 11v8c0 6 3 10 10 10s10-4 10-10v-8c0-6-3-11-10-11ZM62 38v9" />
+      <path d="M62 38c0-14-16-6-22-20M20 70h18" />
+    </>
+  ),
+  fashion: (
+    <>
+      <path d="M36 16 12 28l8 18 10-4v42h40V42l10 4 8-18-24-12c-3 8-25 8-28 0Z" />
+      <path d="M42 56h6M45 53v6" />
+      <circle cx="58" cy="56" r="2" />
     </>
   ),
 };

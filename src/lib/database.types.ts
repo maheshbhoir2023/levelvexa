@@ -191,6 +191,107 @@ type NotificationRow = {
   created_at: string;
 };
 
+export type ProgramStatus = "not_applied" | "pending" | "approved" | "rejected" | "suspended";
+export type AvailabilityStatus = "in_stock" | "limited" | "out_of_stock" | "unknown";
+export type PriceSourceKind = "amazon_api" | "flipkart_api" | "network_feed" | "manual";
+
+type ProductCategoryRow = { id: string; name: string; slug: string; description: string | null; sort_order: number; is_active: boolean; created_at: string };
+
+type AffiliateStoreRow = {
+  id: string;
+  store_name: string;
+  provider_code: string;
+  affiliate_program_status: ProgramStatus;
+  logo_url: string | null;
+  is_active: boolean;
+  created_at: string;
+  allowed_domains: string[];
+  tracking_id: string | null;
+  price_policy: "api_only" | "any";
+  price_max_age_hours: number;
+  disclosure: string | null;
+};
+
+type AffiliateProductRow = {
+  id: string;
+  product_name: string;
+  slug: string;
+  brand: string;
+  description: string;
+  category_id: string;
+  store_id: string;
+  store_name: string;
+  external_id: string | null;
+  product_image_url: string | null;
+  image_source: "upload" | "api" | null;
+  image_license: string | null;
+  image_updated_at: string | null;
+  affiliate_url: string | null;
+  current_price: number | null;
+  original_price: number | null;
+  currency: string;
+  discount_percentage: number | null;
+  availability_status: AvailabilityStatus;
+  price_source: PriceSourceKind | null;
+  price_updated_at: string | null;
+  price_error: string | null;
+  price_checked_at: string | null;
+  is_featured: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+type AffiliateProductWrite = Omit<AffiliateProductRow, "id" | "store_name" | "discount_percentage" | "created_at" | "updated_at" | "image_updated_at" | "price_error" | "price_checked_at">;
+
+type AffiliateClickRow = {
+  id: number;
+  product_id: string | null;
+  store_id: string | null;
+  clicked_at: string;
+  anonymous_session_id: string | null;
+  campaign_source: string | null;
+  destination_provider: string;
+};
+
+type ConversionReportRow = {
+  id: string;
+  store_id: string;
+  product_id: string | null;
+  report_date: string;
+  clicks: number | null;
+  conversions: number;
+  commission_amount: number;
+  currency: string;
+  import_source: string;
+  created_at: string;
+};
+
+type StoreProductRow = {
+  id: string;
+  product_name: string;
+  slug: string;
+  brand: string;
+  description: string;
+  is_featured: boolean;
+  created_at: string;
+  updated_at: string;
+  category_slug: string;
+  category_name: string;
+  store_name: string;
+  provider_code: string;
+  store_disclosure: string | null;
+  product_image_url: string | null;
+  image_source: "upload" | "api" | null;
+  current_price: number | null;
+  original_price: number | null;
+  discount_percentage: number | null;
+  currency: string;
+  availability_status: AvailabilityStatus;
+  price_source: PriceSourceKind | null;
+  price_updated_at: string | null;
+  trending_rank: number;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -273,6 +374,37 @@ export type Database = {
           { foreignKeyName: "automation_steps_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
         ];
       };
+      product_categories: {
+        Row: ProductCategoryRow;
+        Insert: Pick<ProductCategoryRow, "name" | "slug"> & Partial<ProductCategoryRow>;
+        Update: Partial<Omit<ProductCategoryRow, "id" | "created_at">>;
+        Relationships: [];
+      };
+      affiliate_stores: {
+        Row: AffiliateStoreRow;
+        Insert: Pick<AffiliateStoreRow, "store_name" | "provider_code" | "allowed_domains"> & Partial<Omit<AffiliateStoreRow, "id" | "created_at">>;
+        Update: Partial<Omit<AffiliateStoreRow, "id" | "created_at" | "provider_code">>;
+        Relationships: [];
+      };
+      affiliate_products: {
+        Row: AffiliateProductRow;
+        Insert: Pick<AffiliateProductRow, "product_name" | "slug" | "category_id" | "store_id"> & Partial<AffiliateProductWrite>;
+        Update: Partial<AffiliateProductWrite>;
+        Relationships: [
+          { foreignKeyName: "affiliate_products_category_id_fkey"; columns: ["category_id"]; isOneToOne: false; referencedRelation: "product_categories"; referencedColumns: ["id"] },
+          { foreignKeyName: "affiliate_products_store_id_fkey"; columns: ["store_id"]; isOneToOne: false; referencedRelation: "affiliate_stores"; referencedColumns: ["id"] },
+        ];
+      };
+      affiliate_clicks: { Row: AffiliateClickRow; Insert: never; Update: never; Relationships: [] };
+      affiliate_conversion_reports: {
+        Row: ConversionReportRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "affiliate_conversion_reports_store_id_fkey"; columns: ["store_id"]; isOneToOne: false; referencedRelation: "affiliate_stores"; referencedColumns: ["id"] },
+          { foreignKeyName: "affiliate_conversion_reports_product_id_fkey"; columns: ["product_id"]; isOneToOne: false; referencedRelation: "affiliate_products"; referencedColumns: ["id"] },
+        ];
+      };
       admin_notifications: {
         Row: NotificationRow;
         Insert: never;
@@ -283,9 +415,28 @@ export type Database = {
       };
     };
     Views: {
+      store_products: { Row: StoreProductRow; Relationships: [] };
+      store_disclosures: { Row: { store_name: string; provider_code: string; disclosure: string }; Relationships: [] };
       published_articles: { Row: PublishedArticleRow; Relationships: [] };
     };
     Functions: {
+      record_affiliate_click: { Args: { p_slug: string; p_session: string | null; p_source: string | null; p_count: boolean }; Returns: { affiliate_url: string; allowed_domains: string[] }[] };
+      store_apply_price: {
+        Args: {
+          p_id: string;
+          p_source: string | null;
+          p_price: number | null;
+          p_original: number | null;
+          p_currency: string | null;
+          p_availability: string | null;
+          p_image_url: string | null;
+          p_error: string | null;
+        };
+        Returns: undefined;
+      };
+      store_products_due: { Args: { p_hours: number; p_limit: number }; Returns: { id: string; external_id: string; provider_code: string }[] };
+      admin_import_affiliate_report: { Args: { p_store_id: string; p_source: string; p_rows: Json }; Returns: number };
+      admin_click_stats: { Args: { p_days: number }; Returns: Json };
       is_admin: { Args: Record<string, never>; Returns: boolean };
       admin_run_publish_job: { Args: Record<string, never>; Returns: Json };
       is_automation: { Args: Record<string, never>; Returns: boolean };
