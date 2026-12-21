@@ -105,7 +105,36 @@ type PublishedArticleRow = {
   image_alt: string | null;
 };
 
-type AutomationSettingsRow = { id: boolean; enabled: boolean; daily_limit: number; updated_at: string };
+type AutomationSettingsRow = {
+  id: boolean;
+  enabled: boolean;
+  daily_limit: number;
+  research_time: string;
+  writing_time: string;
+  publish_slots: string[];
+  daily_budget: number;
+  monthly_budget: number;
+  budget_warn_percent: number;
+  updated_at: string;
+};
+
+type AgentRow = { name: AgentName; enabled: boolean; last_seen_at: string | null; updated_at: string };
+
+type GeneratedImageRow = {
+  id: string;
+  article_id: string | null;
+  candidate_id: string | null;
+  url: string | null;
+  path: string | null;
+  alt: string;
+  info: Json | null;
+  license_note: string | null;
+  status: "ready" | "approved" | "failed";
+  error: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  created_at: string;
+};
 
 type TrustedSourceRow = {
   id: string;
@@ -131,6 +160,8 @@ type CandidateRow = {
   progress: Json | null;
   image_brief: Json | null;
   image_error: string | null;
+  confidence: number | null;
+  seo: Json | null;
   status: CandidateStatus;
   reason: string | null;
   verification: Json | null;
@@ -152,11 +183,12 @@ type AutomationRunRow = {
   input_tokens: number;
   output_tokens: number;
   web_searches: number;
+  cost_usd: number;
   started_at: string;
   finished_at: string | null;
 };
 
-export type AgentName = "research" | "verification" | "writing" | "image" | "duplicate" | "approval";
+export type AgentName = "research" | "verification" | "writing" | "seo" | "image" | "duplicate" | "approval" | "scheduling" | "monitoring";
 
 type AutomationStepRow = {
   id: string;
@@ -168,6 +200,12 @@ type AutomationStepRow = {
   detail: string | null;
   error: string | null;
   retry_count: number;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  web_searches: number;
+  images: number;
+  cost_usd: number;
   started_at: string;
   finished_at: string | null;
 };
@@ -179,7 +217,10 @@ export type NotificationKind =
   | "daily_report"
   | "image_failed"
   | "verification_failed"
-  | "duplicate_detected";
+  | "duplicate_detected"
+  | "publish_failed"
+  | "budget_warning"
+  | "budget_reached";
 
 type NotificationRow = {
   id: string;
@@ -346,8 +387,17 @@ export type Database = {
       automation_settings: {
         Row: AutomationSettingsRow;
         Insert: never;
-        Update: Partial<Pick<AutomationSettingsRow, "enabled" | "daily_limit" | "updated_at">>;
+        Update: Partial<Omit<AutomationSettingsRow, "id">>;
         Relationships: [];
+      };
+      automation_agents: { Row: AgentRow; Insert: never; Update: Partial<Pick<AgentRow, "enabled" | "updated_at">>; Relationships: [] };
+      generated_images: {
+        Row: GeneratedImageRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: "generated_images_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "news_articles"; referencedColumns: ["id"] },
+        ];
       };
       trusted_sources: {
         Row: TrustedSourceRow;
@@ -461,7 +511,12 @@ export type Database = {
       automation_close_candidate: { Args: { p_id: string; p_status: string; p_reason: string; p_verification: Json | null; p_duplicate_of: string | null }; Returns: undefined };
       automation_save_progress: { Args: { p_id: string; p_progress: Json }; Returns: undefined };
       automation_step_start: { Args: { p_run_id: string | null; p_agent: string; p_candidate_id: string | null; p_article_id: string | null; p_retry: number }; Returns: string };
-      automation_step_finish: { Args: { p_id: string; p_ok: boolean; p_detail: string | null; p_error: string | null; p_article_id: string | null }; Returns: undefined };
+      automation_step_finish: { Args: { p_id: string; p_ok: boolean; p_detail: string | null; p_error: string | null; p_article_id: string | null; p_usage: Json }; Returns: undefined };
+      automation_block_reason: { Args: { p_task: string }; Returns: string | null };
+      automation_record_image: { Args: { p_candidate_id: string | null; p_article_id: string | null; p_image: Json | null; p_error: string | null }; Returns: string };
+      automation_take_mail: { Args: Record<string, never>; Returns: { id: string; title: string; body: string | null; article_id: string | null }[] };
+      admin_use_image: { Args: { p_id: string }; Returns: undefined };
+      admin_automation_usage: { Args: { p_days: number }; Returns: Json };
       admin_requeue_candidate: { Args: { p_id: string }; Returns: boolean };
       admin_dismiss_candidate: { Args: { p_id: string }; Returns: boolean };
       automation_create_article: { Args: { p_candidate_id: string; p_article: Json; p_sources: Json; p_verification: Json; p_image_brief: Json; p_image_error: string | null }; Returns: string };

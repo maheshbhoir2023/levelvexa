@@ -10,12 +10,15 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { ART_SCENES, renderArtwork } from "../src/lib/news/artwork.ts";
 import {
+  checkSeo,
   clamp,
   cleanDate,
+  confidenceScore,
   contentSimilarity,
   copiedPassages,
   findDuplicateContent,
   findDuplicateTitle,
+  isStuffed,
   judgeDate,
   quoteIsOnPage,
   sectionsToHtml,
@@ -26,6 +29,7 @@ import {
 } from "../src/lib/news/checks.ts";
 import { toWebCover } from "../src/lib/news/cover.ts";
 import { parseFeed } from "../src/lib/news/feeds.ts";
+import { addDays, addMonths, calendarDays, dayIST, isDay, nextFreeSlots, startOfDay, timeIST } from "../src/lib/schedule.ts";
 
 const trusted = [
   { name: "Minecraft", domain: "minecraft.net", kind: "official" },
@@ -143,8 +147,8 @@ test("generated images are validated and converted to 1600×900 WebP", async () 
   const make = (width, height) => sharp({ create: { width, height, channels: 3, background: "#b14dff" } });
   const meta = await sharp(await toWebCover(await make(1536, 864).png().toBuffer())).metadata();
   assert.deepEqual([meta.width, meta.height, meta.format], [1600, 900, "webp"]);
-  await assert.rejects(toWebCover(Buffer.from("<html>error</html>")), /not a valid image/);
-  await assert.rejects(toWebCover(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1200"/>')), /not a valid image/);
+  await assert.rejects(toWebCover(Buffer.from("<html>error</html>")), /not a valid PNG/);
+  await assert.rejects(toWebCover(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1200"/>')), /not a valid PNG/);
   await assert.rejects(toWebCover(await make(200, 100).png().toBuffer()), /too small/);
 });
 
@@ -169,4 +173,62 @@ test("every cover scene renders to a 1600×900 WebP and different stories look d
     assert.ok(img.length < 5 * 1024 * 1024);
     if (process.env.ART_OUT) await writeFile(join(process.env.ART_OUT, `${scene}.png`), await sharp(img).resize(800).png().toBuffer());
   }
+});
+
+test("confidence: official and independent sources raise it, conflicts and lost facts lower it", () => {
+  const v = (sources, facts, over = {}) => ({ ok: true, sources, facts: Array(facts).fill(fact("x", "y")), dropped: 0, ...over });
+  const [official, ign, vgc] = [trusted[0], trusted[2], trusted[3]];
+  const clash = { point: "date", details: "March 4 or 5", main: true };
+  assert.ok(confidenceScore(v([official, ign], 8), true, []) >= 95);
+  assert.ok(confidenceScore(v([ign, vgc], 3), true, []) >= 60);
+  assert.ok(confidenceScore(v([ign, vgc], 3), true, [clash]) < 65);
+  assert.ok(confidenceScore(v([ign, vgc], 3), false, [clash]) < 60, "goes to manual review");
+  assert.ok(confidenceScore(v([official, ign], 9, { ok: false }), true, []) < 40, "never high when the check failed");
+  assert.equal(confidenceScore(v([ign], 0, { ok: false, dropped: 9 }), false, Array(9).fill(clash)), 0);
+});
+
+test("the SEO agent cannot add numbers, change the story, stuff keywords or invent links", () => {
+  assert.ok(isStuffed("Minecraft update: Minecraft news, Minecraft skins"));
+  assert.ok(!isStuffed("Minecraft update adds three new biomes"));
+  const original = {
+    title: "Minecraft update adds three new biomes",
+    seo_title: "Minecraft update adds new biomes",
+    meta_description: "The next Minecraft update adds three new biomes and a free skin for every player.",
+    tags: ["Minecraft"],
+    text: TEXT,
+  };
+  const facts = [fact("The update arrives on March 4", "x"), fact("It adds three new biomes", "x")];
+  const pages = [{ path: "/games/minecraft", title: "Minecraft" }];
+  const base = { ...original, slug: "minecraft-update-three-biomes", keywords: [{ phrase: "minecraft biomes", reason: "topic" }], internal_links: [{ path: "/games/minecraft", reason: "hub" }, { path: "/made-up", reason: "x" }, { path: "https://evil.com", reason: "x" }] };
+  const good = checkSeo({ ...base, title: "Minecraft update brings three new biomes on March 4" }, original, facts, pages);
+  assert.equal(good.title, "Minecraft update brings three new biomes on March 4");
+  assert.deepEqual(good.internal_links.map((l) => l.path), ["/games/minecraft"]);
+  for (const title of ["Minecraft update adds 75 new biomes for players", "Fortnite season ends with a giant concert tonight", "Minecraft biomes: Minecraft update, Minecraft news", ""]) {
+    assert.equal(checkSeo({ ...base, title }, original, facts, pages).title, original.title, title);
+  }
+  assert.equal(good.slug, "minecraft-update-three-biomes");
+  const other = checkSeo({ ...base, slug: "fortnite-concert-tonight", seo_title: "Fortnite season ends with a concert", meta_description: "Fortnite players get a giant concert tonight, with famous singers, rare outfits and a big live event." }, original, facts, pages);
+  assert.deepEqual([other.slug, other.seo_title, other.meta_description], ["", original.seo_title, original.meta_description]);
+});
+
+test("calendar days and India time", () => {
+  assert.equal(dayIST("2026-12-31T18:30:00Z"), "2027-01-01");
+  assert.equal(timeIST("2026-12-31T18:29:00Z"), "23:59");
+  assert.equal(startOfDay("2027-01-01"), "2026-12-31T18:30:00.000Z");
+  assert.equal(addDays("2028-02-28", 2), "2028-03-01");
+  assert.deepEqual([addMonths("2026-01-31", 1), addMonths("2026-01-15", -1)], ["2026-02-01", "2025-12-01"]);
+  assert.deepEqual(["2026-02-30", "2026-2-1", null, ["2026-01-01"]].map(isDay), [false, false, false, false]);
+  const week = calendarDays("week", "2026-12-20"); // a Sunday
+  assert.deepEqual([week[0], week[6]], ["2026-12-14", "2026-12-20"]);
+  const month = calendarDays("month", "2026-12-21");
+  assert.deepEqual([month[0], month.at(-1), month.length % 7], ["2026-11-30", "2027-01-03", 0]);
+  assert.equal(calendarDays("month", "2027-02-10").length, 28);
+});
+
+test("free publishing times: never in the past, never twice, at the chosen times", () => {
+  const now = Date.parse("2026-12-21T12:00:00+05:30");
+  const taken = [new Date("2026-12-21T14:00:00+05:30").toISOString()];
+  const got = nextFreeSlots(4, ["14:00:00", "10:00:00", "12:10:00", "14:00"], taken, now).map((t) => `${dayIST(t)} ${timeIST(t)}`);
+  assert.deepEqual(got, ["2026-12-22 10:00", "2026-12-22 12:10", "2026-12-22 14:00", "2026-12-23 10:00"]);
+  assert.deepEqual(nextFreeSlots(3, [], [], now), []);
 });

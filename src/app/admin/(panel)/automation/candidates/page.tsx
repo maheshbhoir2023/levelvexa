@@ -4,7 +4,7 @@ import { Empty, StoryList, storyStatus } from "@/components/admin/AutomationList
 import { listCandidates } from "@/lib/automation-data";
 import type { CandidateStatus } from "@/lib/database.types";
 
-export const metadata: Metadata = { title: "News Candidates" };
+export const metadata: Metadata = { title: "Stories" };
 
 export default async function Page({ searchParams }: PageProps<"/admin/automation/candidates">) {
   const { status: raw } = await searchParams;

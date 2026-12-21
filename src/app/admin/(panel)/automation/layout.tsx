@@ -10,9 +10,9 @@ export default async function AutomationLayout({ children }: { children: React.R
   const problem = await getAutomationProblem();
   return (
     <>
-      <PageHeader title="AI News Automation" intro="Finds gaming news, checks the sources, writes drafts and sends them to you. Nothing is published without your approval." />
+      <PageHeader title="AI Automation Center" intro="Eight AI agents find gaming news, check the sources and prepare drafts for you. Nothing is published without your approval." />
       {problem ? (
-        <Notice kind="error">The automation tables are not complete in your database. Run the Phase 3 migrations listed in docs/NEWS_AUTOMATION.md. ({problem})</Notice>
+        <Notice kind="error">The automation tables are not complete in your database. Run the migrations listed in docs/NEWS_AUTOMATION.md. ({problem})</Notice>
       ) : (
         <>
           <AutomationTabs />

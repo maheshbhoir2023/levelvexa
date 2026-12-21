@@ -12,7 +12,7 @@ type Counts = { draft: number; rejected: number; pending: number; published: num
 const items: { href: string; label: string; icon: IconName; count?: (c: Counts) => number; alert?: boolean }[] = [
   { href: "/admin", label: "Overview", icon: "grid" },
   { href: "/admin/notifications", label: "Notifications", icon: "bell", count: (c) => c.unread, alert: true },
-  { href: "/admin/automation", label: "AI News Automation", icon: "bolt" },
+  { href: "/admin/automation", label: "AI Automation Center", icon: "bolt" },
   { href: "/admin/store", label: "Affiliate Management", icon: "bag" },
   { href: "/admin/articles", label: "All News", icon: "list" },
   { href: "/admin/articles/new", label: "Create Article", icon: "plus" },

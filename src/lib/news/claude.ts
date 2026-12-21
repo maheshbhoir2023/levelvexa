@@ -3,19 +3,16 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { ART_SCENES } from "@/lib/news/artwork";
 import type { Fact, Page, TrustedSource } from "@/lib/news/checks";
-import { newsModel } from "@/lib/news/cost";
+import { addUsage, claudeUsage, newsModel, type Usage } from "@/lib/news/cost";
 import type { Lead } from "@/lib/news/feeds";
 
 /**
- * The three Claude calls of the news robot: find stories, check one story, write one story.
+ * The Claude calls of the news robot: find stories, check one story, write it, improve its SEO texts.
  * Each call ends with Claude calling a "submit" tool, so the answer always has a fixed shape.
  */
 
 // Models with an automatic fallback when a request is declined
 const HAS_FALLBACK = /^claude-(opus-5|opus-5-5|sonnet-5-5|fable-5-[12])$/;
-
-export type Usage = { input: number; output: number; searches: number };
-export const newUsage = (): Usage => ({ input: 0, output: 0, searches: 0 });
 
 type Ctx = { usage: Usage; signal: AbortSignal };
 
@@ -30,7 +27,7 @@ async function runWithSubmit<T extends z.ZodType>(opts: {
   prompt: string;
   submit: { name: string; description: string; schema: T };
   web?: { searches: number; fetches: number };
-  effort: "medium" | "high";
+  effort: "low" | "medium" | "high";
 }): Promise<{ data: z.output<T>; web: WebResults }> {
   const client = new Anthropic({ maxRetries: 1 });
   const schema = z.toJSONSchema(opts.submit.schema) as Anthropic.Beta.BetaTool.InputSchema & { $schema?: string };
@@ -69,10 +66,7 @@ async function runWithSubmit<T extends z.ZodType>(opts: {
       )
       .finalMessage();
 
-    const u = res.usage;
-    opts.ctx.usage.input += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-    opts.ctx.usage.output += u.output_tokens;
-    opts.ctx.usage.searches += u.server_tool_use?.web_search_requests ?? 0;
+    addUsage(opts.ctx.usage, claudeUsage(model, res.usage));
 
     for (const block of res.content) {
       if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
@@ -181,7 +175,11 @@ ${listTitles(input.knownTitles)}
 Trusted sites:
 ${listSources(input.trusted)}
 
-Give the publication date shown on the main page. Use null if you find no date; never guess one. Then call submit_check.`,
+Give the publication date shown on the main page. Use null if you find no date; never guess one. 
+
+4. List every point where two pages disagree, for example another date, price or platform. Set main to true if the disagreement is about the main claim. An empty list means you found none.
+
+Then call submit_check.`,
     submit: {
       name: "submit_check",
       description: "Submit the result of the fact check. Call this once, at the end.",
@@ -197,6 +195,15 @@ Give the publication date shown on the main page. Use null if you find no date; 
             source_url: z.string().describe("URL of the opened page with the quote"),
           }),
         ),
+        conflicts: z
+          .array(
+            z.object({
+              point: z.string().describe("What the pages disagree about"),
+              details: z.string().describe("What each page says, with the name of the page"),
+              main: z.boolean().describe("True if this is about the main claim of the story"),
+            }),
+          )
+          .describe("Points where the opened pages contradict each other"),
       }),
     },
   });
@@ -255,6 +262,53 @@ Then call submit_article.`,
 }
 
 export type Draft = Awaited<ReturnType<typeof writeArticle>>;
+
+// ---------------------------------------------------------------------------
+// 4. SEO
+// ---------------------------------------------------------------------------
+
+export async function optimizeSeo(
+  ctx: Ctx,
+  input: { title: string; seoTitle: string; metaDescription: string; tags: string[]; category: string; text: string; pages: { path: string; title: string }[] },
+) {
+  const { data } = await runWithSubmit({
+    ctx,
+    effort: "low",
+    system: `You are the SEO editor of LevelVexa, a gaming news website. You help the right readers find an article. You write for people first: clear, specific and honest texts. You never add a fact, number, date or promise that is not in the article, and you never repeat keywords to please a search engine.`,
+    prompt: `Improve the search texts of this ${input.category} article.
+
+Headline: ${input.title}
+SEO title: ${input.seoTitle}
+Meta description: ${input.metaDescription}
+Tags: ${input.tags.join(", ")}
+
+Article:
+${input.text}
+
+Pages on LevelVexa that you may recommend as internal links (path | title):
+${input.pages.map((p) => `- ${p.path} | ${p.title}`).join("\n") || "- (none yet)"}
+
+- Keep the headline if it is already good. A new one must tell the same news.
+- Recommend up to 5 internal links that really help a reader of this article. Use only paths from the list. No good match: an empty list.
+- List 3 to 8 search phrases people may type to find this news, with a short reason. These are your estimate; you have no search volume data, so give no numbers.
+
+Then call submit_seo.`,
+    submit: {
+      name: "submit_seo",
+      description: "Submit the SEO texts.",
+      schema: z.object({
+        title: z.string().describe("Headline, 40 to 90 characters"),
+        slug: z.string().describe("Short URL part: 3 to 8 lowercase words joined by hyphens, no dates unless needed"),
+        seo_title: z.string().describe("Title for search engines, at most 60 characters"),
+        meta_description: z.string().describe("Description for search engines, 90 to 155 characters"),
+        tags: z.array(z.string()).describe("3 to 6 short tags"),
+        keywords: z.array(z.object({ phrase: z.string(), reason: z.string().describe("Why readers may search for this") })),
+        internal_links: z.array(z.object({ path: z.string(), reason: z.string() })),
+      }),
+    },
+  });
+  return data;
+}
 
 /** Short message for the run log, without technical noise or secrets. */
 export function describeError(e: unknown): string {

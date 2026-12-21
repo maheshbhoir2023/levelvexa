@@ -31,7 +31,7 @@ The files are in `supabase/migrations/`:
 | 5 | `20261220000500_schedule_cron.sql` | A pg_cron job that runs the publisher **every minute**. |
 | 6 | `20261220000600_seed_game_categories.sql` | The 10 game categories. No articles are seeded. |
 
-Migrations 7 to 11 are for news automation. Run them in the order given in [NEWS_AUTOMATION.md](NEWS_AUTOMATION.md).
+Migrations 7 to 11, 14 and 15 are for news automation. Run them in the order given in [NEWS_AUTOMATION.md](NEWS_AUTOMATION.md).
 
 Migrations 12 and 13 are for the affiliate store. See [AFFILIATE_STORE.md](AFFILIATE_STORE.md).
 
@@ -104,7 +104,7 @@ Restart `npm run dev` after you change `.env.local`.
 Automated database tests run without a Supabase project, on an in-memory Postgres:
 
 ```bash
-npm run test:db      # 71 checks: RLS, workflow, scheduling, soft delete, storage policies, news automation, store
+npm run test:db      # 84 checks: RLS, workflow, scheduling, soft delete, storage policies, news automation, store
 npm run lint
 npm run build
 ```

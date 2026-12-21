@@ -5,7 +5,7 @@ import { inputCls } from "@/components/admin/ui";
 import { listLogs } from "@/lib/automation-data";
 import type { AgentName } from "@/lib/database.types";
 
-export const metadata: Metadata = { title: "Automation Logs" };
+export const metadata: Metadata = { title: "Agent Logs" };
 
 export default async function Page({ searchParams }: PageProps<"/admin/automation/logs">) {
   const q = await searchParams;

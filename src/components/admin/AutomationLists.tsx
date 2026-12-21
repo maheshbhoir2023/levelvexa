@@ -1,7 +1,6 @@
 import Link from "next/link";
-import type { getCandidate, listCandidates, listLogs, listRuns } from "@/lib/automation-data";
+import type { AgentStatus, getCandidate, listCandidates, listLogs, listRuns } from "@/lib/automation-data";
 import type { AgentName, CandidateStatus } from "@/lib/database.types";
-import { estimateClaudeCost } from "@/lib/news/cost";
 import { formatIST } from "@/lib/time";
 
 export const storyStatus: Record<CandidateStatus, { label: string; cls: string }> = {
@@ -19,10 +18,26 @@ export const agentNames: Record<AgentName, string> = {
   research: "Research",
   verification: "Source verification",
   writing: "Writing",
+  seo: "SEO",
   image: "Image",
   duplicate: "Duplicate check",
   approval: "Admin approval",
+  scheduling: "Scheduling",
+  monitoring: "Monitoring",
 };
+
+/** Estimated cost in US dollars */
+export const usd = (v: number) => (v > 0 && v < 0.01 ? "under $0.01" : `$${v.toFixed(2)}`);
+
+export function Confidence({ value }: { value: number | null }) {
+  if (value === null) return null;
+  const [label, cls] = value >= 80 ? ["High", "text-emerald-300 ring-emerald-300/40 bg-emerald-400/10"] : value >= 60 ? ["Medium", "text-volt-soft ring-volt/40 bg-volt/15"] : ["Low", "text-amber-200 ring-amber-300/40 bg-amber-400/10"];
+  return (
+    <span className={`w-fit shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${cls}`}>
+      {label} confidence, {value}/100
+    </span>
+  );
+}
 
 export function StoryBadge({ status }: { status: CandidateStatus }) {
   const m = storyStatus[status];
@@ -41,17 +56,53 @@ export function JobStatus({ status }: { status: keyof typeof jobLabel }) {
   );
 }
 
+const agentStatus: Record<AgentStatus, { label: string; dot: string }> = {
+  active: { label: "Active", dot: "bg-emerald-400" },
+  idle: { label: "Idle", dot: "bg-volt" },
+  failed: { label: "Failed", dot: "bg-rose-400" },
+  paused: { label: "Paused", dot: "bg-amber-300" },
+};
+
+export function AgentBadge({ status }: { status: AgentStatus }) {
+  const s = agentStatus[status];
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm font-semibold">
+      <span className={`size-2 shrink-0 rounded-full ${s.dot}`} aria-hidden />
+      {s.label}
+    </span>
+  );
+}
+
+/** Spent money against a limit. The amount is always written out. */
+export function BudgetMeter({ label, spent, limit, warn }: { label: string; spent: number; limit: number; warn: number }) {
+  const share = Math.min(1, spent / limit);
+  const state = spent >= limit ? "Limit reached. New jobs wait." : share * 100 >= warn ? "Close to the limit" : null;
+  return (
+    <div className="text-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-mist">{label}</span>
+        <span className="font-semibold">
+          {usd(spent)} <span className="font-normal text-mist">of ${limit % 1 ? limit.toFixed(2) : limit}</span>
+        </span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
+        <div className={`h-full rounded-full ${spent >= limit ? "bg-rose-400" : state ? "bg-amber-300" : "bg-volt"}`} style={{ width: `${share * 100}%` }} />
+      </div>
+      {state && <p className={`mt-1.5 ${spent >= limit ? "text-rose-300" : "text-amber-200"}`}>{state}</p>}
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-2xl border border-dashed border-line p-10 text-center text-mist">{children}</p>;
 }
 
 type Run = Awaited<ReturnType<typeof listRuns>>[number];
 
-export function RunList({ runs }: { runs: Run[] }) {
+export function RunList({ runs, actions }: { runs: Run[]; actions?: (r: Run) => React.ReactNode }) {
   return (
     <ul className="divide-y divide-line/70 text-sm">
       {runs.map((r) => {
-        const cost = estimateClaudeCost(r);
         return (
           <li key={r.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:gap-4">
             <div className="w-24 shrink-0">
@@ -65,9 +116,14 @@ export function RunList({ runs }: { runs: Run[] }) {
               <p className="mt-0.5 text-xs text-mist">
                 {formatIST(r.started_at)} · {r.trigger_source === "cron" ? "scheduled" : "started by an admin"}
                 {r.input_tokens > 0 &&
-                  ` · ${r.input_tokens.toLocaleString("en-IN")} tokens in, ${r.output_tokens.toLocaleString("en-IN")} out, ${r.web_searches} searches${cost !== null ? ` · about $${cost.toFixed(2)}` : ""}`}
+                  ` · ${r.input_tokens.toLocaleString("en-IN")} tokens in, ${r.output_tokens.toLocaleString("en-IN")} out, ${r.web_searches} searches`}
+                {r.cost_usd > 0 && ` · about ${usd(r.cost_usd)}`}
+              </p>
+              <p className="mt-0.5 text-xs text-mist">
+                Job <span className="font-mono">{r.id.slice(0, 8)}</span>
               </p>
             </div>
+            {actions?.(r)}
           </li>
         );
       })}
@@ -91,9 +147,11 @@ export function StoryList({ stories, actions }: { stories: Story[]; actions?: (s
             </Link>
             {s.reason && <p className="mt-0.5 line-clamp-3 break-words text-sm text-mist">{s.reason}</p>}
             <p className="mt-0.5 text-xs text-mist">
-              {s.category?.name ?? "Gaming"} · {s.source_name ?? "Source"} · published {s.published_on ? formatIST(s.published_on, false) : "date unknown"} · found {formatIST(s.created_at)}
+              {s.category?.name ?? "Gaming"} · {s.source_name ?? "Source"} · published{" "}
+              {s.published_on ? formatIST(s.published_on, false) : "date unknown"} · found {formatIST(s.created_at)}
             </p>
           </div>
+          <Confidence value={s.confidence} />
           {actions?.(s)}
         </li>
       ))}
@@ -109,10 +167,10 @@ type Log = Omit<NonNullable<Awaited<ReturnType<typeof getCandidate>>>["steps"][n
 export function LogTable({ logs }: { logs: Log[] }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-panel">
-      <table className="w-full min-w-[960px] text-left text-sm">
+      <table className="w-full min-w-[1240px] text-left text-sm">
         <thead className="border-b border-line text-xs text-mist">
           <tr>
-            {["Job ID", "Agent", "Status", "Started", "Ended", "Time", "Retries", "Result or error"].map((h) => (
+            {["Job ID", "Agent", "Status", "Started", "Ended", "Time", "Retries", "Cost", "Result or error"].map((h) => (
               <th key={h} className="px-4 py-3 font-semibold">
                 {h}
               </th>
@@ -133,7 +191,8 @@ export function LogTable({ logs }: { logs: Log[] }) {
               <td className="whitespace-nowrap px-4 py-3 text-mist">{formatIST(l.finished_at)}</td>
               <td className="whitespace-nowrap px-4 py-3 text-mist">{seconds(l.started_at, l.finished_at)}</td>
               <td className="px-4 py-3">{l.retry_count}</td>
-              <td className="max-w-md px-4 py-3">
+              <td className="whitespace-nowrap px-4 py-3 text-mist">{l.cost_usd > 0 ? usd(l.cost_usd) : "—"}</td>
+              <td className="min-w-80 max-w-md px-4 py-3">
                 {l.candidate && l.candidate_id && (
                   <Link href={`/admin/automation/candidates/${l.candidate_id}`} className="font-medium hover:text-neon-soft">
                     {l.candidate.headline}

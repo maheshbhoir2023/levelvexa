@@ -3,12 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Icon from "@/components/Icon";
 import { RetryImage } from "@/components/admin/AutomationControls";
+import { LogTable, usd } from "@/components/admin/AutomationLists";
 import FactCheck from "@/components/admin/FactCheck";
 import PageHeader from "@/components/admin/PageHeader";
 import WorkflowActions from "@/components/admin/WorkflowActions";
 import { StatusBadge } from "@/components/admin/ui";
 import { getAdminArticle, getPublishLog, getRevisions } from "@/lib/admin-data";
-import { getFactCheck, hasMissingPicture } from "@/lib/automation-data";
+import { getArticleAutomation, getFactCheck, hasMissingPicture } from "@/lib/automation-data";
 import { imageInfoSchema } from "@/lib/news/images";
 import { htmlToText, sanitizeArticleHtml } from "@/lib/sanitize";
 import { formatIST } from "@/lib/time";
@@ -29,7 +30,13 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
   const { id } = await params;
   const a = await getAdminArticle(id);
   if (!a) notFound();
-  const [revisions, log, factCheck, noPicture] = await Promise.all([getRevisions(a.id), getPublishLog(a.id, 20), getFactCheck(a.id), hasMissingPicture(a.id)]);
+  const [revisions, log, factCheck, noPicture, agents] = await Promise.all([
+    getRevisions(a.id),
+    getPublishLog(a.id, 20),
+    getFactCheck(a.id),
+    hasMissingPicture(a.id),
+    getArticleAutomation(a.id),
+  ]);
 
   const order = ["draft", "pending_approval", "approved", "published"];
   const at = a.status === "rejected" ? 1 : a.status === "scheduled" ? 2 : order.indexOf(a.status);
@@ -54,7 +61,7 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
     <>
       <PageHeader title={a.title} intro={a.excerpt || undefined} />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-6">
           <section className="rounded-2xl border border-line bg-panel p-5">
             <div className="flex flex-wrap items-center gap-3">
@@ -118,6 +125,61 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
           </section>
 
           {factCheck && <FactCheck data={factCheck} />}
+
+          {agents?.seo && agents.seo.keywords.length + agents.seo.internal_links.length + agents.seo.notes.length > 0 && (
+            <section className="rounded-2xl border border-line bg-panel p-5">
+              <h2 className="font-display text-lg font-bold">SEO suggestions</h2>
+              <p className="mt-1 text-sm text-mist">Ideas from the SEO agent, without search-volume data. Add the ones you like with Edit.</p>
+              {agents.seo.keywords.length > 0 && (
+                <>
+                  <h3 className="mt-4 font-semibold">Keyword ideas</h3>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {agents.seo.keywords.map((k) => (
+                      <li key={k.phrase}>
+                        {k.phrase} <span className="text-mist">{k.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {agents.seo.internal_links.length > 0 && (
+                <>
+                  <h3 className="mt-4 font-semibold">Links to your own pages</h3>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {agents.seo.internal_links.map((l) => (
+                      <li key={l.path}>
+                        <Link href={l.path} target="_blank" className="text-volt-soft hover:underline">
+                          {l.title}
+                        </Link>{" "}
+                        <span className="text-mist">
+                          ({l.path}) {l.reason}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {agents.seo.notes.length > 0 && (
+                <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-mist">
+                  {agents.seo.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {agents && (
+            <section>
+              <h2 className="font-display text-lg font-bold">Agent history</h2>
+              <p className="mb-3 mt-1 text-sm text-mist">
+                Found {formatIST(agents.found)}
+                {agents.drafted && ` · written ${formatIST(agents.drafted)}`}
+                {agents.cost > 0 && ` · estimated cost ${usd(agents.cost)}`}
+              </p>
+              <LogTable logs={agents.steps} />
+            </section>
+          )}
         </div>
 
         <aside className="space-y-6">
@@ -144,7 +206,7 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
               <h2 className="font-display text-lg font-bold">Picture</h2>
               <dl className="mt-3 space-y-2 text-sm">
                 {[
-                  ["Made with", picture.provider === "artwork" ? "Built-in artwork" : `AI (${picture.provider}, ${picture.model})`],
+                  ["Made with", picture.provider === "artwork" ? "Built-in artwork" : picture.provider === "upload" ? "Uploaded by an admin" : `AI (${picture.provider}, ${picture.model})`],
                   ["Shows", a.image_alt ?? "—"],
                   ["Prompt", picture.prompt],
                   ["Size", `${picture.width} × ${picture.height}, ${Math.round(picture.bytes / 1024)} KB`],

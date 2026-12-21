@@ -3,7 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { ActionResult } from "@/app/admin/actions";
-import { addTrustedSource, dismissCandidate, retryCandidate, retryImage, runNewsNow, saveDailyLimit, setAutomationEnabled, setTrustedSourceActive } from "@/app/admin/automation-actions";
+import {
+  addTrustedSource,
+  dismissCandidate,
+  planApprovedArticles,
+  retryCandidate,
+  retryImage,
+  runNewsNow,
+  saveBudget,
+  saveDailyLimit,
+  saveSchedule,
+  setAgentEnabled,
+  setAutomationEnabled,
+  setTrustedSourceActive,
+} from "@/app/admin/automation-actions";
 import Icon, { type IconName } from "@/components/Icon";
 import { Field, Notice, inputCls } from "./ui";
 
@@ -28,7 +41,7 @@ export function RunNews({ running, queued }: { running: boolean; queued: number 
     };
   }, [running, waiting, router]);
 
-  const run = (task: "research" | "process") =>
+  const run = (task: "all" | "research" | "process") =>
     start(async () => {
       const res = await runNewsNow(task);
       setR(res);
@@ -40,9 +53,12 @@ export function RunNews({ running, queued }: { running: boolean; queued: number 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => run("research")} disabled={busy} className="btn btn-primary">
-          <Icon name={busy ? "refresh" : "search"} size={18} className={busy ? "animate-spin" : ""} />
-          {busy ? "Working..." : "Run automation"}
+        <button onClick={() => run("all")} disabled={busy} className="btn btn-primary">
+          <Icon name={busy ? "refresh" : "bolt"} size={18} className={busy ? "animate-spin" : ""} />
+          {busy ? "Working..." : "Start automation now"}
+        </button>
+        <button onClick={() => run("research")} disabled={busy} className="btn btn-ghost">
+          <Icon name="search" size={16} /> Run research only
         </button>
         {queued > 0 && (
           <button onClick={() => run("process")} disabled={busy} className="btn btn-ghost">
@@ -56,14 +72,14 @@ export function RunNews({ running, queued }: { running: boolean; queued: number 
 }
 
 /** A button for one server action, with its result below. */
-function ActionButton({ label, busyLabel, icon, primary, run, confirm }: { label: string; busyLabel: string; icon: IconName; primary?: boolean; run: () => Promise<ActionResult>; confirm?: string }) {
+export function ActionButton({ label, busyLabel, icon, primary, disabled, run, confirm }: { label: string; busyLabel: string; icon: IconName; primary?: boolean; disabled?: boolean; run: () => Promise<ActionResult>; confirm?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [r, setR] = useState<ActionResult | null>(null);
   return (
     <div className="space-y-2">
       <button
-        disabled={pending}
+        disabled={pending || disabled}
         onClick={() => {
           if (confirm && !window.confirm(confirm)) return;
           start(async () => {
@@ -71,7 +87,7 @@ function ActionButton({ label, busyLabel, icon, primary, run, confirm }: { label
             router.refresh();
           });
         }}
-        className={`btn ${primary ? "btn-primary" : "btn-ghost"}`}
+        className={`btn disabled:opacity-50 ${primary ? "btn-primary" : "btn-ghost"}`}
       >
         <Icon name={pending ? "refresh" : icon} size={16} className={pending ? "animate-spin" : ""} /> {pending ? busyLabel : label}
       </button>
@@ -85,6 +101,121 @@ export function PauseResume({ enabled }: { enabled: boolean }) {
     <ActionButton key="pause" label="Pause automation" busyLabel="Pausing..." icon="hourglass" run={() => setAutomationEnabled(false)} />
   ) : (
     <ActionButton key="resume" label="Resume automation" busyLabel="Starting..." icon="bolt" primary run={() => setAutomationEnabled(true)} />
+  );
+}
+
+/** Starts a failed job again. Finished steps are not repeated. */
+export function RetryRun({ task }: { task: "research" | "process" }) {
+  return <ActionButton label="Retry" busyLabel="Starting..." icon="refresh" run={() => runNewsNow(task)} />;
+}
+
+export function PlanArticles({ count }: { count: number }) {
+  return (
+    <ActionButton
+      label={`Schedule all approved (${count})`}
+      busyLabel="Scheduling..."
+      icon="calendar"
+      disabled={!count}
+      run={planApprovedArticles}
+      confirm={`Give ${count === 1 ? "the approved article" : `all ${count} approved articles`} the next free publishing times? They are then published automatically at those times.`}
+    />
+  );
+}
+
+export function AgentSwitch({ name, label, enabled }: { name: string; label: string; enabled: boolean }) {
+  return enabled ? (
+    <ActionButton key="off" label="Disable agent" busyLabel="Switching off..." icon="hourglass" run={() => setAgentEnabled(name, false)} confirm={`Disable the ${label} agent?`} />
+  ) : (
+    <ActionButton key="on" label="Enable agent" busyLabel="Switching on..." icon="bolt" primary run={() => setAgentEnabled(name, true)} />
+  );
+}
+
+function SettingsForm({ save, button, children }: { save: () => Promise<ActionResult>; button: string; children: React.ReactNode }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [r, setR] = useState<ActionResult | null>(null);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          setR(await save());
+          router.refresh();
+        });
+      }}
+    >
+      {children}
+      <button disabled={pending} className="btn btn-primary">
+        {pending ? "Saving..." : button}
+      </button>
+      <Result r={r} />
+    </form>
+  );
+}
+
+const timeCls = `${inputCls} max-w-36 [color-scheme:dark]`;
+
+export function ScheduleForm({ research, writing, slots }: { research: string; writing: string; slots: string[] }) {
+  const [at, setAt] = useState({ research, writing });
+  const [list, setList] = useState(slots);
+  return (
+    <SettingsForm save={() => saveSchedule({ ...at, slots: list })} button="Save schedule">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Research starts (IST)" htmlFor="research-time">
+          <input id="research-time" type="time" required value={at.research} onChange={(e) => setAt({ ...at, research: e.target.value })} className={timeCls} />
+        </Field>
+        <Field label="Checking and writing starts (IST)" htmlFor="writing-time" hint="Must be after research.">
+          <input id="writing-time" type="time" required value={at.writing} onChange={(e) => setAt({ ...at, writing: e.target.value })} className={timeCls} />
+        </Field>
+      </div>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-semibold">Publishing times (IST)</legend>
+        <div className="flex flex-wrap gap-2">
+          {list.map((t, i) => (
+            <span key={i} className="flex items-center gap-1">
+              <input
+                type="time"
+                required
+                aria-label={`Publishing time ${i + 1}`}
+                value={t}
+                onChange={(e) => setList(list.map((x, n) => (n === i ? e.target.value : x)))}
+                className={timeCls}
+              />
+              {list.length > 1 && (
+                <button type="button" onClick={() => setList(list.filter((_, n) => n !== i))} aria-label={`Remove publishing time ${i + 1}`} className="grid size-10 place-items-center rounded-lg text-mist hover:text-white">
+                  <Icon name="close" size={16} />
+                </button>
+              )}
+            </span>
+          ))}
+          {list.length < 12 && (
+            <button type="button" onClick={() => setList([...list, "21:00"])} className="btn btn-ghost">
+              <Icon name="plus" size={16} /> Add time
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 text-xs text-mist">“Schedule all approved” uses these times. Only articles you approved are published.</p>
+      </fieldset>
+    </SettingsForm>
+  );
+}
+
+export function BudgetForm({ daily, monthly, warn }: { daily: number; monthly: number; warn: number }) {
+  const [v, setV] = useState({ daily: String(daily), monthly: String(monthly), warn: String(warn) });
+  const field = (key: keyof typeof v, label: string, min: number, max: number, step: string, hint?: string) => (
+    <Field label={label} htmlFor={`budget-${key}`} hint={hint}>
+      <input id={`budget-${key}`} type="number" min={min} max={max} step={step} required value={v[key]} onChange={(e) => setV({ ...v, [key]: e.target.value })} className={`${inputCls} max-w-36`} />
+    </Field>
+  );
+  return (
+    <SettingsForm save={() => saveBudget({ daily: Number(v.daily), monthly: Number(v.monthly), warn: Number(v.warn) })} button="Save budget">
+      <div className="grid gap-4 sm:grid-cols-3">
+        {field("daily", "Daily limit (US$)", 0.5, 500, "0.5")}
+        {field("monthly", "Monthly limit (US$)", 1, 10000, "1")}
+        {field("warn", "Warn me at (%)", 10, 99, "1")}
+      </div>
+    </SettingsForm>
   );
 }
 

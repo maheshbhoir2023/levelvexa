@@ -238,3 +238,109 @@ export function sectionsToHtml(sections: Section[]) {
     })
     .join("");
 }
+
+// ---------------------------------------------------------------------------
+// Confidence
+// ---------------------------------------------------------------------------
+
+export type Conflict = { point: string; details: string; main: boolean };
+
+/** Below this score a story is never written without a person looking at it. */
+export const MIN_CONFIDENCE = 60;
+
+/** 0 to 100, counted from what was really found on the pages. The AI model does not choose this number. */
+export function confidenceScore(v: Verification, dateOnPage: boolean, conflicts: Conflict[]): number {
+  let score = v.sources.some((s) => s.kind === "official") ? 70 : 60;
+  if (new Set(v.sources.map((s) => s.name)).size >= 2) score += 10;
+  if (v.facts.length >= 5) score += 10;
+  if (v.facts.length >= 8) score += 5;
+  if (dateOnPage) score += 5;
+  score -= conflicts.length * 15 + Math.min(15, v.dropped * 5);
+  return Math.max(0, Math.min(100, v.ok ? score : Math.min(score, 39)));
+}
+
+// ---------------------------------------------------------------------------
+// SEO
+// ---------------------------------------------------------------------------
+
+/** Keyword stuffing: a word that is repeated again and again in a short text. */
+export function isStuffed(text: string, max = 2) {
+  const n = new Map<string, number>();
+  for (const w of words(text).split(" ")) if (w.length > 2 && !STOP.has(w)) n.set(w, (n.get(w) ?? 0) + 1);
+  return [...n.values()].some((c) => c > max);
+}
+
+export type SeoInput = {
+  title: string;
+  slug: string;
+  seo_title: string;
+  meta_description: string;
+  tags: string[];
+  keywords: { phrase: string; reason: string }[];
+  internal_links: { path: string; reason: string }[];
+};
+export type Seo = SeoInput & { notes: string[]; internal_links: { path: string; reason: string; title: string }[] };
+
+/**
+ * Accepts the SEO agent's texts only when they are safe: no number that is not a confirmed fact,
+ * the same story as before, no stuffing, and links only to pages that exist. Otherwise the
+ * writer's version stays.
+ */
+export function checkSeo(
+  seo: SeoInput,
+  original: { title: string; seo_title: string; meta_description: string; tags: string[]; text: string },
+  facts: Fact[],
+  pages: { path: string; title: string }[],
+): Seo {
+  const notes: string[] = [];
+  const story = titleTokens(`${original.title} ${original.seo_title} ${original.tags.join(" ")} ${original.text}`);
+  const headline = titleTokens(`${original.title} ${original.seo_title}`);
+  /** Most words come from the article, and at least two (or half) from its headline. */
+  const sameStory = (t: string) => {
+    const own = [...titleTokens(t)];
+    const inHeadline = own.filter((w) => headline.has(w)).length;
+    return own.length > 0 && own.filter((w) => story.has(w)).length >= own.length / 2 && inHeadline >= Math.min(2, own.length / 2);
+  };
+  const keep = (name: string, next: string, old: string, min: number, max: number, repeats: number) => {
+    const t = next.replace(/\s+/g, " ").trim();
+    const problem =
+      t.length < min || t.length > max
+        ? "its length is wrong"
+        : unsupportedNumbers(t, facts).length
+          ? "it has a number that is not a confirmed fact"
+          : isStuffed(t, repeats)
+            ? "it repeats a keyword too often"
+            : !sameStory(t) || (name === "headline" && titleSimilarity(t, old) < 0.25)
+              ? "it changes the story"
+              : null;
+    if (!problem) return t;
+    if (t) notes.push(`The suggested ${name} was not used: ${problem}.`);
+    return old;
+  };
+  const text = ` ${words(original.text)} `;
+  const total = text.trim().split(" ").length;
+  const keywords = seo.keywords
+    .filter((k) => words(k.phrase))
+    .slice(0, 8)
+    .map((k) => {
+      const phrase = words(k.phrase);
+      const uses = text.split(` ${phrase} `).length - 1;
+      if (uses > 5 && (uses * phrase.split(" ").length) / total > 0.03) notes.push(`"${k.phrase}" is used ${uses} times in the article. Use it less often.`);
+      return { phrase: clamp(k.phrase, 80), reason: clamp(k.reason, 200) };
+    });
+  const links = new Map<string, Seo["internal_links"][number]>();
+  for (const l of seo.internal_links) {
+    const page = pages.find((p) => p.path === l.path);
+    if (page && links.size < 5) links.set(l.path, { path: page.path, title: page.title, reason: clamp(l.reason, 200) });
+  }
+  return {
+    title: keep("headline", seo.title, original.title, 20, 110, 2),
+    slug: sameStory(seo.slug) && !unsupportedNumbers(seo.slug, facts).length ? seo.slug : "", // empty: made from the headline
+    seo_title: keep("SEO title", seo.seo_title, original.seo_title, 15, 65, 2),
+    meta_description: keep("meta description", seo.meta_description, original.meta_description, 60, 165, 3),
+    tags: seo.tags.length ? seo.tags : original.tags,
+    keywords,
+    internal_links: [...links.values()],
+    notes,
+  };
+}

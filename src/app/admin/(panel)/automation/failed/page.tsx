@@ -1,16 +1,40 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { RetryImage, StoryActions } from "@/components/admin/AutomationControls";
+import { RetryImage, RetryRun, StoryActions } from "@/components/admin/AutomationControls";
 import { Empty, RunList, StoryList } from "@/components/admin/AutomationLists";
-import { listCandidates, listMissingPictures, listRuns } from "@/lib/automation-data";
+import RunSchedulerButton from "@/components/admin/RunSchedulerButton";
+import { listCandidates, listLatePublishing, listMissingPictures, listRuns } from "@/lib/automation-data";
+import { formatIST } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Failed Jobs" };
 
 export default async function Page() {
-  const [stories, pictures, runs] = await Promise.all([listCandidates("failed"), listMissingPictures(), listRuns({ failed: true })]);
-  if (!stories.length && !pictures.length && !runs.length) return <Empty>No failed jobs.</Empty>;
+  const [stories, pictures, runs, late] = await Promise.all([listCandidates("failed"), listMissingPictures(), listRuns({ failed: true }), listLatePublishing()]);
+  if (!stories.length && !pictures.length && !runs.length && !late.length) return <Empty>No failed jobs.</Empty>;
   return (
     <div className="space-y-8">
+      {late.length > 0 && (
+        <section>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold">Scheduled articles that were not published</h2>
+            <RunSchedulerButton />
+          </div>
+          <ul className="divide-y divide-line/70 rounded-2xl border border-line bg-panel px-5">
+            {late.map((a) => (
+              <li key={a.id} className="py-4">
+                <Link href={`/admin/articles/${a.id}`} className="font-medium hover:text-neon-soft">
+                  {a.title}
+                </Link>
+                <p className="mt-0.5 break-words text-sm text-rose-300">{a.error ?? "The publishing job has not run. Check that the scheduling agent is enabled and pg_cron is on."}</p>
+                <p className="mt-0.5 text-xs text-mist">
+                  Planned for {formatIST(a.scheduled_at)}
+                  {a.tries > 0 && ` · ${a.tries} failed tries`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {pictures.length > 0 && (
         <section>
           <h2 className="mb-3 font-display text-lg font-bold">Articles without a picture</h2>
@@ -39,9 +63,9 @@ export default async function Page() {
       {runs.length > 0 && (
         <section>
           <h2 className="mb-1 font-display text-lg font-bold">Failed jobs in the last 14 days</h2>
-          <p className="mb-3 text-sm text-mist">Article jobs are tried again automatically. If research failed, start it again on the Overview tab.</p>
+          <p className="mb-3 text-sm text-mist">Article jobs are tried again automatically. Research is tried up to 3 times a day. You can also retry it here.</p>
           <div className="rounded-2xl border border-line bg-panel px-5 py-2">
-            <RunList runs={runs} />
+            <RunList runs={runs} actions={(r) => (r.id === runs.find((x) => x.task === r.task)?.id ? <RetryRun task={r.task} /> : null)} />
           </div>
         </section>
       )}

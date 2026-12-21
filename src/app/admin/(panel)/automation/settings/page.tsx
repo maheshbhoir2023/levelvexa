@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DailyLimit, PauseResume, TrustedSources } from "@/components/admin/AutomationControls";
+import { BudgetForm, DailyLimit, PauseResume, ScheduleForm, TrustedSources } from "@/components/admin/AutomationControls";
 import { getAutomationSettings } from "@/lib/automation-data";
 import { newsModel } from "@/lib/news/cost";
 import { imageProvider } from "@/lib/news/images";
@@ -29,11 +29,20 @@ export default async function Page() {
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-line bg-panel p-5">
           <h2 className="font-display text-lg font-bold">Daily schedule</h2>
-          <p className="mb-4 mt-1 text-sm text-mist">{settings.enabled ? "On. Research starts every day at 8:00 AM IST." : "Paused. Nothing starts by itself."}</p>
+          <p className="mb-4 mt-1 text-sm text-mist">{settings.enabled ? "On. The server starts the agents every day at these times." : "Paused. Nothing starts by itself."}</p>
           <PauseResume enabled={settings.enabled} />
+          <div className="mt-5 border-t border-line pt-5">
+            <ScheduleForm research={settings.research_time.slice(0, 5)} writing={settings.writing_time.slice(0, 5)} slots={settings.publish_slots.map((s) => s.slice(0, 5))} />
+          </div>
           <div className="mt-5 border-t border-line pt-5">
             <DailyLimit dailyLimit={settings.daily_limit} />
           </div>
+        </section>
+        <div className="space-y-6">
+        <section id="budget" className="scroll-mt-24 rounded-2xl border border-line bg-panel p-5">
+          <h2 className="font-display text-lg font-bold">AI budget</h2>
+          <p className="mb-4 mt-1 text-sm text-mist">At the limit, no new paid job starts. A story that is already being written is finished, so the cost can go slightly over.</p>
+          <BudgetForm daily={settings.daily_budget} monthly={settings.monthly_budget} warn={settings.budget_warn_percent} />
         </section>
         <section className="rounded-2xl border border-line bg-panel p-5">
           <h2 className="font-display text-lg font-bold">Services</h2>
@@ -47,6 +56,7 @@ export default async function Page() {
           </dl>
           <p className="mt-3 text-xs text-mist">Keys are set as environment variables on the server. See docs/NEWS_AUTOMATION.md.</p>
         </section>
+        </div>
       </div>
       <section className="rounded-2xl border border-line bg-panel p-5">
         <h2 className="font-display text-lg font-bold">Trusted sources</h2>

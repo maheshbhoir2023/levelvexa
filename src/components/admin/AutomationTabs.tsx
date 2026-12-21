@@ -6,22 +6,26 @@ import { usePathname } from "next/navigation";
 const base = "/admin/automation";
 const tabs = [
   ["", "Overview"],
+  ["/agents", "AI Agents"],
   ["/research", "Research History"],
-  ["/candidates", "News Candidates"],
-  ["/articles", "Generated Articles"],
-  ["/pending", "Pending Approval"],
+  ["/candidates", "Stories"],
+  ["/articles", "News Drafts"],
+  ["/pictures", "Generated Images"],
+  ["/verification", "Verification Reports"],
+  ["/calendar", "Publishing Calendar"],
   ["/failed", "Failed Jobs"],
-  ["/logs", "Logs"],
-  ["/settings", "Settings"],
+  ["/usage", "API Usage"],
+  ["/logs", "Agent Logs"],
+  ["/settings", "Automation Settings"],
 ] as const;
 
 export default function AutomationTabs() {
   const path = usePathname();
   return (
-    <nav aria-label="AI News Automation" className="mb-6 overflow-x-auto border-b border-line">
-      <ul className="flex min-w-max gap-1">
+    <nav aria-label="AI Automation Center" className="mb-6 overflow-x-auto border-b border-line">
+      <ul className="flex min-w-max gap-1 lg:min-w-0 lg:flex-wrap">
         {tabs.map(([href, label]) => {
-          const active = href ? path.startsWith(base + href) : path === base;
+          const active = href ? path.startsWith(base + href) || (href === "/articles" && path === base + "/pending") : path === base;
           return (
             <li key={href}>
               <Link

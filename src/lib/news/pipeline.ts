@@ -3,8 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentName, Database, Json } from "@/lib/database.types";
 import { IMAGE_BUCKET } from "@/lib/env";
 import {
+  MIN_CONFIDENCE,
+  checkSeo,
   clamp,
   cleanDate,
+  confidenceScore,
   copiedPassages,
   findDuplicateContent,
   findDuplicateTitle,
@@ -14,22 +17,26 @@ import {
   unsupportedNumbers,
   urlKey,
   verifyFacts,
+  type Conflict,
   type Page,
+  type Seo,
   type TrustedSource,
   type Verification,
 } from "@/lib/news/checks";
-import { checkStory, describeError, newUsage, researchStories, writeArticle, type Draft, type Usage } from "@/lib/news/claude";
+import { checkStory, describeError, optimizeSeo, researchStories, writeArticle, type Draft } from "@/lib/news/claude";
+import { addUsage, newUsage, type Usage } from "@/lib/news/cost";
 import { coverPath, generateCover, imageBriefSchema, imageProvider, type ImageBrief, type ImageInfo } from "@/lib/news/images";
 import { collectLeads } from "@/lib/news/leads";
-import { emailApprovalRequest } from "@/lib/news/notify";
+import { emailAlerts, emailApprovalRequest } from "@/lib/news/notify";
 import { htmlToText, sanitizeArticleHtml } from "@/lib/sanitize";
 import { createRobotClient } from "@/lib/supabase/robot";
 import { TIMEZONE } from "@/lib/time";
 import { plainTextLength, slugify } from "@/lib/validation";
 
 /**
- * AI gaming news engine. Six agents, each logged as its own step:
- *   research → (duplicate) → verification → writing → (duplicate) → image → approval
+ * AI gaming news engine and its orchestrator. Every agent is logged as its own job, with usage and cost:
+ *   research → (duplicate) → verification → writing → SEO → (duplicate) → image → approval
+ * The scheduling and monitoring agents run inside the database (migration 014).
  * The second duplicate check runs before the image, so no picture is paid for twice.
  * Nothing here can publish. That needs an admin, and the database enforces it.
  */
@@ -66,7 +73,7 @@ async function step<T>(
   ctx: Ctx,
   agent: AgentName,
   ref: { candidateId?: string; articleId?: string; retry?: number },
-  work: () => Promise<{ value: T; detail: string; articleId?: string }>,
+  work: (ctx: Ctx) => Promise<{ value: T; detail: string; articleId?: string }>,
 ): Promise<T> {
   const id = need(
     await db.rpc("automation_step_start", {
@@ -78,16 +85,25 @@ async function step<T>(
     }),
     "Could not write the log",
   );
-  const finish = (ok: boolean, detail: string | null, error: string | null, articleId?: string) =>
-    db.rpc("automation_step_finish", { p_id: id, p_ok: ok, p_detail: detail, p_error: error, p_article_id: articleId ?? null });
+  const usage = newUsage();
+  const finish = async (ok: boolean, detail: string | null, error: string | null, articleId?: string) => {
+    addUsage(ctx.usage, usage);
+    const saved = await db.rpc("automation_step_finish", { p_id: id, p_ok: ok, p_detail: detail, p_error: error, p_article_id: articleId ?? null, p_usage: usage });
+    if (saved.error) console.error("[news] could not save the job log:", saved.error.message);
+  };
   try {
-    const { value, detail, articleId } = await work();
+    const { value, detail, articleId } = await work({ ...ctx, usage });
     await finish(true, detail, null, articleId);
     return value;
   } catch (e) {
     await finish(false, null, describeError(e));
     throw e;
   }
+}
+
+async function loadAgents(db: Db) {
+  const rows = unwrap(await db.from("automation_agents").select("name, enabled"), "Could not load the agents") ?? [];
+  return (name: AgentName) => rows.find((r) => r.name === name)?.enabled !== false;
 }
 
 async function loadTrusted(db: Db) {
@@ -133,7 +149,7 @@ async function research(db: Db, ctx: Ctx): Promise<string> {
   const target = unwrap(settingsRes, "Could not load settings")?.daily_limit ?? 10;
   if (!categories.length) throw new Error("There are no active categories.");
 
-  return step(db, ctx, "research", {}, async () => {
+  return step(db, ctx, "research", {}, async (ctx) => {
     const { leads, problems } = await collectLeads(categories.map((c) => c.name), trusted);
 
     // Groups of six topics are searched at the same time, so every topic gets attention.
@@ -217,16 +233,42 @@ class StoryClosed extends Error {
   }
 }
 
-type Checked = { explanation: string; publishedOn: string; verified: Verification; pages: Page[] };
+type Checked = { explanation: string; publishedOn: string; verified: Verification; pages: Page[]; confidence: number; conflicts: Conflict[] };
 type Cover = { url: string; info: ImageInfo };
-type Progress = { checked?: Checked; draft?: Draft; warnings?: string[]; cover?: Cover };
+type Progress = { checked?: Checked; draft?: Draft; warnings?: string[]; seo?: Seo; cover?: Cover };
 
-async function uploadCover(db: Db, brief: ImageBrief, signal: AbortSignal, folder: "automation" | "articles"): Promise<Cover> {
-  const { image, info } = await generateCover(brief, signal);
+export async function uploadCover(db: Db, image: Buffer, folder: "automation" | "articles") {
   const path = coverPath(folder);
   const { error } = await db.storage.from(IMAGE_BUCKET).upload(path, image, { contentType: "image/webp", cacheControl: "31536000", upsert: false });
   if (error) throw new Error(`The picture could not be uploaded: ${error.message}`);
-  return { url: db.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl, info };
+  return { path, url: db.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl };
+}
+
+/** Creates a picture, uploads it and adds it to the picture library. A failure is recorded there too. */
+async function createPicture(db: Db, ctx: Ctx, brief: ImageBrief, folder: "automation" | "articles", ref: { candidateId: string | null; articleId: string | null }) {
+  const record = (image: object | null, error: string | null) =>
+    db.rpc("automation_record_image", { p_candidate_id: ref.candidateId, p_article_id: ref.articleId, p_image: image && asJson(image), p_error: error });
+  try {
+    const { image, info } = await generateCover(brief, ctx.signal, ctx.usage);
+    const { path, url } = await uploadCover(db, image, folder);
+    const id = need(await record({ url, path, alt: brief.alt, info }, null), "Could not save the picture");
+    return { id, url, info };
+  } catch (e) {
+    await record({ alt: brief.alt, info: { provider: imageProvider(), prompt: brief.prompt } }, describeError(e));
+    throw e;
+  }
+}
+
+/** Pages the SEO agent may recommend as internal links: topic pages and published articles. */
+async function loadPages(db: Db) {
+  const [topics, articles] = await Promise.all([
+    db.from("game_categories").select("name, slug").eq("is_active", true).order("name"),
+    db.from("news_articles").select("title, slug").eq("status", "published").is("deleted_at", null).order("published_at", { ascending: false }).limit(60),
+  ]);
+  return [
+    ...(unwrap(articles, "Could not load articles") ?? []).map((a) => ({ path: `/news/${a.slug}`, title: a.title })),
+    ...(unwrap(topics, "Could not load categories") ?? []).map((c) => ({ path: `/games/${c.slug}`, title: `${c.name} news` })),
+  ];
 }
 
 async function freeSlug(db: Db, title: string, id: string) {
@@ -264,7 +306,8 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
     );
 
   try {
-    const [trusted, known, categoryRes]: [TrustedSource[], string[], { data: { name: string; slug: string } | null; error: { message: string } | null }] = await Promise.all([
+    const [agentOn, trusted, known, categoryRes]: [Awaited<ReturnType<typeof loadAgents>>, TrustedSource[], string[], { data: { name: string; slug: string } | null; error: { message: string } | null }] = await Promise.all([
+      loadAgents(db),
       loadTrusted(db),
       loadKnownTitles(db, story.id),
       db.from("game_categories").select("name, slug").eq("id", story.category_id).maybeSingle(),
@@ -280,7 +323,7 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
     }
 
     // Agent 2: source verification, including "is this the same event?"
-    progress.checked ??= await step<Checked | StoryClosed>(db, ctx, "verification", ref, async () => {
+    progress.checked ??= await step<Checked | StoryClosed>(db, ctx, "verification", ref, async (ctx) => {
       const r = await checkStory(ctx, {
         today: today(),
         headline: story.headline,
@@ -291,7 +334,9 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
       });
       const verified = verifyFacts(r.facts, r.pages, trusted);
       const publishedOn = cleanDate(r.published_on) ?? story.published_on;
-      const evidence = { explanation: r.explanation, published_on: publishedOn, ...verified };
+      const conflicts = r.conflicts.slice(0, 8);
+      const confidence = confidenceScore(verified, cleanDate(r.published_on) !== null, conflicts);
+      const evidence = { explanation: r.explanation, published_on: publishedOn, ...verified, conflicts, confidence };
       const age = judgeDate(publishedOn);
       const closed =
         r.verdict === "duplicate"
@@ -304,14 +349,18 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
                 ? new StoryClosed("needs_review", verified.reason, evidence)
                 : age !== "current" || !publishedOn
                   ? new StoryClosed("needs_review", "The publication date could not be confirmed", evidence)
-                  : null;
+                  : conflicts.some((c) => c.main)
+                    ? new StoryClosed("needs_review", `The sources contradict each other: ${conflicts.find((c) => c.main)!.point}`, evidence)
+                    : confidence < MIN_CONFIDENCE
+                      ? new StoryClosed("needs_review", `Low confidence (${confidence} of 100)`, evidence)
+                      : null;
       if (closed || !publishedOn) return { value: closed!, detail: closed!.reason };
       // Only the pages used as sources are kept, for the copy check after writing.
       const used = new Set(verified.sources.map((s) => urlKey(s.url)));
       const pages = r.pages.filter((p) => used.has(urlKey(p.url))).map((p) => ({ url: p.url, text: p.text.slice(0, 40_000) }));
       return {
-        value: { explanation: r.explanation, publishedOn, verified, pages },
-        detail: `${verified.reason}. ${verified.facts.length} facts confirmed, ${verified.sources.length} source(s), published ${publishedOn}`,
+        value: { explanation: r.explanation, publishedOn, verified, pages, confidence, conflicts },
+        detail: `${verified.reason}. Confidence ${confidence} of 100. ${verified.facts.length} facts confirmed, ${verified.sources.length} source(s), published ${publishedOn}`,
       };
     }).then(async (r) => {
       if (r instanceof StoryClosed) throw r;
@@ -319,11 +368,11 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
       await save();
       return r;
     });
-    const { verified, explanation, publishedOn, pages } = progress.checked;
+    const { verified, explanation, publishedOn, pages, confidence = null, conflicts = [] } = progress.checked;
 
     // Agent 3: writing
     if (!progress.draft) {
-      progress.draft = await step(db, ctx, "writing", ref, async () => {
+      progress.draft = await step(db, ctx, "writing", ref, async (ctx) => {
         const input = { today: today(), headline: story.headline, category, facts: verified.facts, sources: verified.sources };
         const textOf = (d: Draft) => `${d.title}. ${d.excerpt}. ${d.sections.flatMap((s) => [s.heading ?? "", ...s.paragraphs]).join(" ")}`;
         let draft = await writeArticle(ctx, input);
@@ -337,14 +386,32 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
         const numbers = unsupportedNumbers(textOf(draft), verified.facts);
         if (numbers.length) progress.warnings.push(`Check these numbers, they are not in the confirmed facts: ${numbers.slice(0, 15).join(", ")}`);
         if (verified.dropped) progress.warnings.push(`${verified.dropped} fact(s) were left out because the quote was not found on a trusted page.`);
+        for (const c of conflicts) progress.warnings.push(`The sources disagree about: ${c.point}. ${c.details}`);
         return { value: draft, detail: `"${clamp(draft.title, 160)}"${progress.warnings.length ? `, ${progress.warnings.length} warning(s)` : ""}` };
       });
       await save();
     }
     const draft = progress.draft;
-    const title = clamp(draft.title, 160);
     const excerpt = clamp(draft.excerpt, 300);
     const content = sanitizeArticleHtml(sectionsToHtml(draft.sections));
+
+    // SEO agent. If it is off or fails, the writer's own SEO texts are used.
+    if (!progress.seo && agentOn("seo")) {
+      try {
+        progress.seo = await step(db, ctx, "seo", ref, async (ctx) => {
+          const pagesHere = await loadPages(db);
+          const text = htmlToText(content);
+          const raw = await optimizeSeo(ctx, { title: draft.title, seoTitle: draft.seo_title, metaDescription: draft.meta_description, tags: draft.tags, category, text, pages: pagesHere });
+          const seo = checkSeo(raw, { ...draft, text }, verified.facts, pagesHere);
+          return { value: seo, detail: `"${clamp(seo.title, 160)}", ${seo.keywords.length} search phrases, ${seo.internal_links.length} internal links${seo.notes.length ? `, ${seo.notes.length} note(s)` : ""}` };
+        });
+        await save();
+      } catch (e) {
+        if (ctx.signal.aborted) throw e;
+      }
+    }
+    const seo = progress.seo;
+    const title = clamp(seo?.title ?? draft.title, 160);
 
     // Agent 5, second check: the finished text against existing articles
     await step(db, ctx, "duplicate", ref, async () => {
@@ -363,10 +430,11 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
     const brief: ImageBrief = { prompt: draft.cover_prompt, scene: draft.cover_scene, hue: draft.cover_hue, seed: story.id, alt: clamp(draft.cover_alt, 250) };
     let imageError: string | null = null;
     try {
-      progress.cover ??= await step(db, ctx, "image", ref, async () => ({
-        value: await uploadCover(db, brief, ctx.signal, "automation"),
-        detail: `Picture created with "${imageProvider()}" and uploaded`,
-      }));
+      if (!progress.cover && !agentOn("image")) throw new Error("The image agent is switched off.");
+      progress.cover ??= await step(db, ctx, "image", ref, async (ctx) => {
+        const { url, info } = await createPicture(db, ctx, brief, "automation", { candidateId: story.id, articleId: null });
+        return { value: { url, info }, detail: `Picture created with "${info.provider}" and uploaded` };
+      });
     } catch (e) {
       imageError = describeError(e);
     }
@@ -380,19 +448,20 @@ async function processNext(db: Db, ctx: Ctx): Promise<string> {
           p_candidate_id: story.id,
           p_article: {
             title,
-            slug: await freeSlug(db, title, story.id),
+            slug: await freeSlug(db, seo?.slug || title, story.id),
             excerpt,
             content,
             featured_image: progress.cover?.url ?? null,
             image_alt: progress.cover ? brief.alt || null : null,
             image_info: progress.cover?.info ?? null,
             article_type: topic?.slug === "esports" ? "esports" : draft.article_type, // shown on the Esports page
-            seo_title: clamp(draft.seo_title, 70) || null,
-            meta_description: clamp(draft.meta_description, 170) || null,
-            tags: cleanTags(draft.tags),
+            seo_title: clamp(seo?.seo_title ?? draft.seo_title, 70) || null,
+            meta_description: clamp(seo?.meta_description ?? draft.meta_description, 170) || null,
+            tags: cleanTags(seo?.tags ?? draft.tags),
+            seo: seo ? asJson({ keywords: seo.keywords, internal_links: seo.internal_links, notes: seo.notes }) : null,
           },
           p_sources: verified.sources.map(({ name, url }) => ({ name, url, published_at: urlKey(url) === story.source_key ? publishedOn : null })),
-          p_verification: asJson({ explanation, published_on: publishedOn, ...verified, warnings }),
+          p_verification: asJson({ explanation, published_on: publishedOn, ...verified, conflicts, confidence, warnings }),
           p_image_brief: brief,
           p_image_error: imageError,
         }),
@@ -446,33 +515,65 @@ async function runTask(db: Db, task: Task, trigger: Trigger, limitMs: number): P
   return true;
 }
 
-/** Called after the response was sent, so errors are logged and never thrown. */
-export async function runAutomation(task: Task, trigger: Trigger) {
+/**
+ * The orchestrator. A schedule call does one task. A manual start does the task and then writes
+ * the waiting stories one by one, unless `only` is set. It stops at the daily target, at the budget,
+ * and when an admin pauses the automation in the meantime.
+ * Called after the response was sent, so errors are logged and never thrown.
+ */
+export async function runAutomation(task: Task, trigger: Trigger, only = false) {
   const deadline = Date.now() + PLATFORM_LIMIT_MS;
   const left = () => deadline - Date.now();
   try {
     const db = await createRobotClient();
-    await runTask(db, task, trigger, left());
-    if (trigger === "cron") return; // the schedule calls again for the next story
-    while (left() > MIN_TIME_FOR_STORY_MS && (await runTask(db, "process", trigger, left())));
+    const isOn = async () => (await db.from("automation_settings").select("enabled").single()).data?.enabled ?? false;
+    try {
+      const wasOn = await isOn();
+      await runTask(db, task, trigger, left());
+      if (trigger === "cron" || only) return; // the schedule calls again for the next story
+      while (left() > MIN_TIME_FOR_STORY_MS && (!wasOn || (await isOn())) && (await runTask(db, "process", trigger, left())));
+    } finally {
+      await emailAlerts(db);
+    }
   } catch (e) {
     console.error("[news] stopped:", e instanceof Error ? e.message : e);
   }
 }
 
-/**
- * Admin retry for an article whose picture failed. Runs with the admin's own session.
- * Afterwards the article moves to Pending Approval.
- */
-export async function retryArticleImage(db: Db, articleId: string) {
-  const row = unwrap(await db.from("news_candidates").select("id, image_brief").eq("article_id", articleId).not("image_error", "is", null).maybeSingle(), "Could not load the story");
-  const brief = imageBriefSchema.safeParse(row?.image_brief);
-  if (!row || !brief.success) throw new Error("This article has no failed picture.");
-  const ctx: Ctx = { usage: newUsage(), signal: AbortSignal.timeout(240_000), runId: null };
-  await step(db, ctx, "image", { candidateId: row.id, articleId, retry: 1 }, async () => {
-    const { url, info } = await uploadCover(db, brief.data, ctx.signal, "articles");
-    unwrap(await db.from("news_articles").update({ featured_image: url, image_alt: brief.data.alt || null, image_info: info }).eq("id", articleId).is("deleted_at", null).select("id").single(), "Could not save the picture");
-    unwrap(await db.from("news_articles").update({ status: "pending_approval" }).eq("id", articleId).eq("status", "draft").select("id"), "Could not submit the article");
-    return { value: null, detail: `Picture created with "${imageProvider()}" after a retry` };
+const manual = (): Ctx => ({ usage: newUsage(), signal: AbortSignal.timeout(240_000), runId: null });
+
+/** Creates another picture for an article, with the admin's own session. It is only used after the admin approves it. */
+export async function regenerateImage(db: Db, articleId: string) {
+  const [articleRes, storyRes] = await Promise.all([
+    db.from("news_articles").select("id, title").eq("id", articleId).is("deleted_at", null).maybeSingle(),
+    db.from("news_candidates").select("id, image_brief").eq("article_id", articleId).limit(1).maybeSingle(),
+  ]);
+  const article = unwrap(articleRes, "Could not load the article");
+  if (!article) throw new Error("This article does not exist any more.");
+  const story = unwrap(storyRes, "Could not load the story");
+  const saved = imageBriefSchema.safeParse(story?.image_brief).data;
+  const brief: ImageBrief = {
+    prompt: saved?.prompt ?? `An original scene that fits the mood of this gaming headline: "${article.title}"`,
+    scene: saved?.scene ?? "circuit",
+    hue: saved?.hue ?? 270,
+    alt: saved?.alt || clamp(`Illustration for: ${article.title}`, 250),
+    seed: crypto.randomUUID(), // a new seed gives a different picture
+  };
+  return step(db, manual(), "image", { candidateId: story?.id, articleId }, async (ctx) => {
+    const picture = await createPicture(db, ctx, brief, "articles", { candidateId: story?.id ?? null, articleId });
+    return { value: picture.id, detail: `New picture created with "${picture.info.provider}". It waits for your approval` };
   });
+}
+
+/** Admin retry for an article whose picture failed. Afterwards the article moves to Pending Approval. */
+export async function retryArticleImage(db: Db, articleId: string) {
+  const row = unwrap(await db.from("news_candidates").select("id").eq("article_id", articleId).not("image_error", "is", null).maybeSingle(), "Could not load the story");
+  if (!row) throw new Error("This article has no failed picture.");
+  const imageId = await regenerateImage(db, articleId);
+  unwrap(await db.rpc("admin_use_image", { p_id: imageId }), "Could not save the picture");
+}
+
+/** Writes a job of the scheduling agent to the log, with the admin's session. */
+export async function logScheduling(db: Db, articleId: string, detail: string) {
+  await step(db, manual(), "scheduling", { articleId }, async () => ({ value: null, detail }));
 }

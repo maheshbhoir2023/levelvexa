@@ -505,6 +505,218 @@ await test("image information is saved, not public, and cleared when the picture
 });
 
 // ---------------------------------------------------------------------------
+console.log("AI Automation Center (Phase 5)");
+// ---------------------------------------------------------------------------
+// A clean day: the tests above used up runs, stories and the daily report
+const cleanDay = () => db.exec(`
+  update public.automation_runs set started_at = started_at - interval '3 days';
+  update public.automation_steps set started_at = started_at - interval '40 days';
+  delete from public.admin_notifications;
+  update public.news_candidates set status = 'rejected' where status in ('queued', 'processing');
+  update public.news_candidates set queued_at = queued_at - interval '3 days', drafted_at = drafted_at - interval '3 days';
+  update public.automation_agents set enabled = true;
+  update public.automation_settings set enabled = true, daily_limit = 5, daily_budget = 10, monthly_budget = 200, budget_warn_percent = 80,
+    research_time = '00:00', writing_time = '00:01';`);
+const startRun = async (task, trigger) => (await one(BOT, `select public.automation_start_run('${task}','${trigger}') r`)).r;
+const finishRun = (id, ok) => q(BOT, `select public.automation_finish_run('${id}', ${ok}, 'done', ${ok ? "null" : "'broken'"}, 0, 0, 0)`);
+const spend = async (cost, { agent = "writing", run = null, story = null } = {}) => {
+  const id = (await one(BOT, `select public.automation_step_start($1, $2, $3, null, 0) r`, [run, agent, story])).r;
+  await q(BOT, `select public.automation_step_finish($1, true, 'ok', null, null, $2)`, [id, { model: "claude-opus-5-5", input: 1000, output: 200, searches: 2, images: 1, cost }]);
+  return id;
+};
+const kinds = async () => (await q(ADMIN, `select kind from public.admin_notifications order by kind`)).map((r) => r.kind);
+const blocked = async (task, who = ADMIN) => (await one(who, `select public.automation_block_reason('${task}') r`)).r;
+
+await test("the eight agents and the budget can be changed only by an admin", async () => {
+  eq((await q(ADMIN, `select name from public.automation_agents`)).length, 8);
+  for (const who of [USER, BOT]) {
+    eq((await q(who, `update public.automation_agents set enabled = false returning name`)).length, 0);
+    eq((await q(who, `update public.automation_settings set daily_budget = 500 returning id`)).length, 0);
+  }
+  for (const t of ["automation_agents", "generated_images"]) {
+    await rejects(q("anon", `select * from public.${t}`), /permission denied/);
+    eq((await q(USER, `select * from public.${t}`)).length, 0, t);
+  }
+  await rejects(q(ADMIN, `update public.automation_agents set last_seen_at = now()`), /permission denied/);
+  await rejects(q(ADMIN, `update public.automation_settings set writing_time = '07:00', research_time = '08:00'`), /check constraint/);
+  await rejects(q(ADMIN, `update public.automation_settings set publish_slots = '{}'`), /check constraint/);
+  await rejects(q(ADMIN, `update public.automation_settings set daily_budget = 0`), /check constraint/);
+});
+await test("internal functions cannot be called from outside", async () => {
+  for (const f of ["automation_monitor()", "automation_check_budget()", "automation_free_stuck()", "automation_spent(now())", "automation_blocked('research')", "automation_mail_waiting()", "notify_once('daily_report','x','y',now())"]) {
+    for (const who of ["anon", USER, ADMIN, BOT]) await rejects(q(who, `select public.${f}`), /permission denied/);
+  }
+  for (const f of ["admin_automation_usage(30)", "automation_block_reason('research')", "admin_use_image(gen_random_uuid())", "automation_take_mail()", "automation_record_image(null, null, '{}', null)"]) {
+    await rejects(q("anon", `select public.${f}`), /permission denied/);
+    await rejects(q(USER, `select public.${f}`), /Not authorized/);
+  }
+  for (const f of ["admin_automation_usage(30)", "admin_use_image(gen_random_uuid())"]) await rejects(q(BOT, `select public.${f}`), /Not authorized/);
+});
+await test("scheduled research waits for its time, and tries at most 3 times, 30 minutes apart", async () => {
+  await cleanDay();
+  await db.exec(`update public.automation_settings set research_time = '23:58', writing_time = '23:59'`);
+  eq(await startRun("research", "cron"), null, "too early");
+  await db.exec(`update public.automation_settings set research_time = '00:00', writing_time = '00:01'`);
+  for (let i = 0; i < 3; i++) {
+    const id = await startRun("research", "cron");
+    if (!id) throw new Error(`try ${i + 1} should start`);
+    await finishRun(id, false);
+    eq(await startRun("research", "cron"), null, "not immediately again");
+    await db.exec(`update public.automation_runs set started_at = greatest(started_at - interval '31 minutes', public.today_ist()) where id = '${id}'`);
+    // shortly after midnight IST the clock cannot be turned back 31 minutes: skip the rest then
+    if ((await one("postgres", `select now() - public.today_ist() < interval '100 minutes' early`)).early) return;
+  }
+  eq(await startRun("research", "cron"), null, "no fourth try");
+});
+await test("a disabled agent stops only its own work", async () => {
+  await cleanDay();
+  await addStory(BOT, "p5-agent");
+  const set = (name, on) => q(ADMIN, `update public.automation_agents set enabled = ${on} where name = '${name}'`);
+  await set("research", false);
+  eq([/research/.test(await blocked("research")), await blocked("process"), await startRun("research", "manual")], [true, null, null]);
+  await set("research", true);
+  for (const a of ["verification", "writing", "duplicate"]) {
+    await set(a, false);
+    eq([await blocked("research"), new RegExp(a).test(await blocked("process")), await startRun("process", "manual")], [null, true, null], a);
+    await set(a, true);
+  }
+  for (const a of ["seo", "image", "scheduling", "monitoring"]) await set(a, false);
+  eq(await blocked("process"), null);
+  if (!(await startRun("process", "cron"))) throw new Error("should start");
+});
+await test("costs are added up per job; the budget warns once, then stops new work", async () => {
+  await cleanDay();
+  await addStory(BOT, "p5-cost");
+  const c = await claim();
+  const run = await startRun("process", "manual").then((r) => r ?? startRun("research", "manual"));
+  await spend(4.25, { run, story: c.id });
+  await finishRun(run, true);
+  eq(Number((await one(ADMIN, `select cost_usd from public.automation_runs where id = '${run}'`)).cost_usd), 4.25);
+  eq((await kinds()).filter((k) => k.startsWith("budget")), []);
+  await spend(4, { story: c.id });
+  await spend(0.5);
+  eq((await kinds()).filter((k) => k.startsWith("budget")), ["budget_warning"], "one warning");
+  eq(await blocked("research"), null);
+  await spend(2);
+  eq((await kinds()).filter((k) => k.startsWith("budget")), ["budget_reached", "budget_warning"]);
+  for (const t of ["research", "process", "image"]) eq(/daily API budget/.test(await blocked(t)), true, t);
+  eq([await startRun("research", "manual"), await startRun("research", "cron")], [null, null]);
+  await q(ADMIN, `update public.automation_settings set daily_budget = 500, monthly_budget = 5`);
+  eq(/monthly API budget/.test(await blocked("image")), true);
+  await q(ADMIN, `update public.automation_settings set monthly_budget = 200`);
+  eq(await blocked("research"), null, "a higher budget starts work again");
+  const u = (await one(ADMIN, `select public.admin_automation_usage(7) u`)).u;
+  eq([Number(u.today), u.days.length, Number(u.days[6].cost), u.stories[0].headline, Number(u.stories[0].cost)], [10.75, 7, 10.75, "Story p5-cost", 8.25]);
+  const w = u.agents.find((a) => a.agent === "writing");
+  eq([w.jobs, w.input, w.output, w.searches, w.images], [4, 4000, 800, 8, 4]);
+});
+await test("the monitoring agent reports missing research and many failures; switched off it is silent, the budget still holds", async () => {
+  await cleanDay();
+  const monitor = () => q("postgres", `select public.automation_monitor()`);
+  for (let i = 0; i < 5; i++) {
+    const id = (await one(BOT, `select public.automation_step_start(null, 'writing', null, null, 0) r`)).r;
+    await q(BOT, `select public.automation_step_finish('${id}', false, null, 'API error 529', null)`);
+  }
+  await q(ADMIN, `update public.automation_agents set enabled = false where name = 'monitoring'`);
+  await monitor();
+  eq(await kinds(), []);
+  await q(ADMIN, `update public.automation_agents set enabled = true where name = 'monitoring'`);
+  await monitor();
+  await monitor();
+  const titles = (await q(ADMIN, `select title from public.admin_notifications order by title`)).map((r) => r.title);
+  const late = (await one("postgres", `select (now() at time zone 'Asia/Kolkata')::time > time '02:00' x`)).x;
+  eq(titles, [...(late ? ["Daily research has not worked today"] : []), "Many agent jobs are failing"]);
+  eq((await one(ADMIN, `select last_seen_at is not null x from public.automation_agents where name = 'monitoring'`)).x, true);
+});
+await test("important notifications are handed out for email only once, and only to the robot", async () => {
+  await rejects(q(ADMIN, `select * from public.automation_take_mail()`), /Not authorized/);
+  const n = (await q(BOT, `select * from public.automation_take_mail()`)).length;
+  if (n < 1) throw new Error("no mail");
+  eq((await q(BOT, `select * from public.automation_take_mail()`)).length, 0);
+});
+const recordImage = async (who, candidate, article, url, error = null) =>
+  (await one(who, `select public.automation_record_image($1, $2, $3, $4) id`, [candidate, article, error ? null : { url, path: url.split("/").pop(), alt: "A bright arena", info: { provider: "openai", model: "m" }, license_note: "AI picture" }, error])).id;
+const img = (id) => one(ADMIN, `select status, article_id from public.generated_images where id = '${id}'`);
+await test("pictures: linked to the article, approved with it, protected while in use", async () => {
+  await cleanDay();
+  await addStory(BOT, "p5-pic");
+  const c = await claim();
+  const url = "https://x.supabase.co/p5-1.webp";
+  const first = await recordImage(BOT, c.id, null, url);
+  await rejects(q(BOT, `update public.generated_images set status = 'approved'`), /permission denied/);
+  eq((await q(BOT, `delete from public.generated_images returning id`)).length, 0);
+  const seo = { keywords: [{ phrase: "arena", reason: "topic" }] };
+  const art = (await createFrom(c.id, robotArticle("p5-pic", { featured_image: url, image_alt: "Old", seo }))).id;
+  eq((await one(ADMIN, `select seo from public.news_candidates where id = '${c.id}'`)).seo, seo);
+  eq(await img(first), { status: "ready", article_id: art });
+  await setStatus(ADMIN, art, "approved");
+  eq((await img(first)).status, "approved");
+  await rejects(q(ADMIN, `delete from public.generated_images where id = '${first}'`), /used by an article/);
+  // a new version does not touch the article until an admin approves it
+  const second = await recordImage(ADMIN, null, art, "https://x.supabase.co/p5-2.webp");
+  const shown = () => one(ADMIN, `select featured_image, image_alt, status from public.news_articles where id = '${art}'`);
+  eq((await shown()).featured_image, url);
+  await q(ADMIN, `select public.admin_use_image('${second}')`);
+  eq(await shown(), { featured_image: "https://x.supabase.co/p5-2.webp", image_alt: "A bright arena", status: "approved" });
+  await q(ADMIN, `delete from public.generated_images where id = '${first}'`);
+  const bad = await recordImage(BOT, null, art, null, "Provider is down");
+  eq((await img(bad)).status, "failed");
+  await rejects(q(ADMIN, `select public.admin_use_image('${bad}')`), /not available/);
+});
+await test("a new picture sends an incomplete robot draft to approval, never further", async () => {
+  await addStory(BOT, "p5-nopic");
+  const c = await claim();
+  const art = (await createFrom(c.id, robotArticle("p5-nopic", { featured_image: null }), SOURCES, "Provider is down")).id;
+  const id = await recordImage(ADMIN, null, art, "https://x.supabase.co/p5-3.webp");
+  await q(ADMIN, `select public.admin_use_image('${id}')`);
+  eq(await one(ADMIN, `select status, approval_status from public.news_articles where id = '${art}'`), { status: "pending_approval", approval_status: "pending" });
+});
+await test("only 20 pictures per hour can be started by hand", async () => {
+  await rejects((async () => { for (let i = 0; i < 21; i++) await one(ADMIN, `select public.automation_step_start(null, 'image', null, null, 0) r`); })(), /Too many pictures/);
+});
+await test("only approved articles can be scheduled, by anyone", async () => {
+  const id = (await one(ADMIN, `select id from public.news_articles where slug = 'p5-nopic'`)).id;
+  await rejects(q(ADMIN, `update public.news_articles set status = 'scheduled', scheduled_at = now() + interval '1 day' where id = '${id}'`));
+  await setStatus(ADMIN, id, "approved");
+  eq((await q(BOT, `update public.news_articles set status = 'scheduled', scheduled_at = now() + interval '1 day' where id = '${id}' returning id`)).length, 0);
+  eq((await q(ADMIN, `update public.news_articles set status = 'scheduled', scheduled_at = now() + interval '1 day' where id = '${id}' returning status`))[0].status, "scheduled");
+});
+await test("failed publishing: reported once, waits longer each time, stops after 5, manual retry works, no double publishing", async () => {
+  const id = (await one(ADMIN, `select id from public.news_articles where slug = 'p5-nopic'`)).id;
+  await db.exec(`alter table public.news_articles disable trigger all;
+    update public.news_articles set scheduled_at = now() - interval '3 hours', updated_at = now() - interval '3 hours' where id = '${id}';
+    alter table public.news_articles enable trigger all;
+    create function public.break_publish() returns trigger language plpgsql as $$ begin if new.status = 'published' then raise exception 'Disk is full'; end if; return new; end $$;
+    create trigger zz_break before update on public.news_articles for each row execute function public.break_publish();`);
+  const cron = async () => (await one("postgres", `select public.publish_due_articles('cron') r`)).r;
+  const later = (min) => db.exec(`update public.publish_job_log set ran_at = ran_at - interval '${min} minutes' where article_id = '${id}'`);
+  await q(ADMIN, `update public.automation_agents set enabled = false where name = 'scheduling'`);
+  eq((await cron()).paused, true);
+  await q(ADMIN, `update public.automation_agents set enabled = true where name = 'scheduling'`);
+  eq((await cron()).failed, 1);
+  eq((await cron()).failed, 0, "waits");
+  for (const min of [3, 5, 9, 17]) {
+    await later(min);
+    eq((await cron()).failed, 1, `after ${min} minutes`);
+  }
+  await later(60);
+  eq((await cron()).failed, 0, "stopped after 5");
+  eq((await kinds()).filter((k) => k === "publish_failed").length, 1);
+  await db.exec(`drop trigger zz_break on public.news_articles; drop function public.break_publish()`);
+  eq((await one("postgres", `select public.publish_due_articles('manual') r`)).r.published, 1);
+  eq([(await cron()).published, (await one(ADMIN, `select status from public.news_articles where id = '${id}'`)).status], [0, "published"]);
+  eq((await q(ADMIN, `select id from public.admin_notifications where kind = 'publish_failed' and read_at is null`)).length, 0);
+  const steps = await q(ADMIN, `select status from public.automation_steps where agent = 'scheduling' and article_id = '${id}'`);
+  eq([steps.length, steps.filter((x) => x.status === "ok").length], [6, 1]);
+});
+await test("the confidence score is stored with the story", async () => {
+  await addStory(BOT, "p5-conf");
+  const c = await claim();
+  await q(BOT, `select public.automation_close_candidate('${c.id}', 'needs_review', 'Unclear', '{"ok":false,"confidence":35}', null)`);
+  eq((await one(ADMIN, `select confidence from public.news_candidates where id = '${c.id}'`)).confidence, 35);
+});
+
+// ---------------------------------------------------------------------------
 console.log("Affiliate store (Phase 4)");
 // ---------------------------------------------------------------------------
 const storeId = async (code) => (await one(ADMIN, `select id from public.affiliate_stores where provider_code = '${code}'`)).id;

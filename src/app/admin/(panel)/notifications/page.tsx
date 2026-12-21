@@ -18,6 +18,9 @@ const kinds: Record<NotificationKind, { icon: IconName; cls: string; href: strin
   verification_failed: { icon: "alert", cls: "text-amber-200", href: "/candidates?status=needs_review" },
   duplicate_detected: { icon: "link", cls: "text-mist", href: "/candidates?status=duplicate" },
   automation_failed: { icon: "alert", cls: "text-rose-300", href: "/failed" },
+  publish_failed: { icon: "calendar", cls: "text-rose-300", href: "/failed" },
+  budget_warning: { icon: "bolt", cls: "text-amber-200", href: "/usage" },
+  budget_reached: { icon: "bolt", cls: "text-rose-300", href: "/usage" },
 };
 
 export default async function NotificationsPage() {

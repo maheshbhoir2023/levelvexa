@@ -6,6 +6,7 @@ Premium gaming media website. Next.js 16 · TypeScript · Tailwind CSS 4 · Supa
 - **Phase 2:** database, admin dashboard and editorial workflow. Every article needs explicit admin approval before it can be published or scheduled.
 - **Phase 3:** AI news automation: daily research at 8:00 AM IST, source and duplicate checks, AI drafts, original pictures, logs and approval notifications. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
 - **Phase 4:** affiliate gaming store: products, safe "View Deal" links, price rules, click statistics and imported commission reports. Setup: [docs/AFFILIATE_STORE.md](docs/AFFILIATE_STORE.md).
+- **Phase 5:** AI Automation Center: eight agents with switches, picture library, publishing calendar, editable schedule, API budgets and usage. Setup: [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md).
 
 ## Run locally
 
@@ -44,14 +45,14 @@ DRAFT ──submit──▶ PENDING APPROVAL ──approve──▶ APPROVED ─
 - Delete is a soft delete: Trash, then restore as a draft.
 - Every change is recorded in `article_revisions`.
 
-## News automation (Phase 3)
+## News automation (Phases 3 and 5)
 
 ```
 Research ▶ duplicate check ▶ source verification ▶ writing ▶ duplicate check ▶ picture ▶ PENDING APPROVAL ▶ admin
 ```
 
 - Topics are the active categories: 10 games, PlayStation, Xbox, PC Gaming, Nintendo, Esports and general gaming updates.
-- It runs every day at 8:00 AM IST, or with **Run automation** in **Admin → AI News Automation**.
+- It runs every day from 8:00 AM IST (editable), or with **Start automation now** in **Admin → AI Automation Center**.
 - Stories that cannot be confirmed are marked **Needs review**. Duplicates are recorded and skipped.
 - Every step is logged (**Logs** tab). The robot account cannot approve, schedule or publish.
 - It needs a Claude API key and the robot's login. See [docs/NEWS_AUTOMATION.md](docs/NEWS_AUTOMATION.md) and `.env.example`.

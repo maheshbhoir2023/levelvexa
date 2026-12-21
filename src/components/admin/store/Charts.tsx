@@ -6,16 +6,24 @@ const H = 220;
 const PAD = { top: 16, right: 16, bottom: 28, left: 44 };
 const label = (day: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
 
-/** Round axis end with whole-number steps: 7 → 8, 43 → 60, 130 → 200 */
-function axis(max: number) {
-  const raw = Math.max(1, max / 4);
+type Unit = "clicks" | "usd";
+const show = (v: number, unit: Unit) => (unit === "usd" ? `$${v.toFixed(2)}` : v.toLocaleString("en-IN"));
+
+/** Round axis end: 7 → 8, 43 → 60, 130 → 200. Clicks use whole numbers, money at least 5 cents. */
+function axis(max: number, unit: Unit) {
+  const least = unit === "usd" ? 0.05 : 1;
+  const raw = Math.max(least, max / 4);
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!);
+  const step = Math.max(least, [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!);
   return Array.from({ length: Math.max(1, Math.ceil(max / step)) + 1 }, (_, i) => i * step);
 }
 
-/** Clicks per day: one line, so no legend. Pointer or arrow keys show the value of a day. */
 export function DailyClicks({ days }: { days: { day: string; clicks: number }[] }) {
+  return <DailyChart days={days.map((d) => ({ day: d.day, value: d.clicks }))} unit="clicks" name="Clicks" />;
+}
+
+/** One value per day: one line, so no legend. Pointer or arrow keys show the value of a day. */
+export function DailyChart({ days, unit, name }: { days: { day: string; value: number }[]; unit: Unit; name: string }) {
   const [at, setAt] = useState<number | null>(null);
   // Drawn at its real width, so the labels keep their size on a phone
   const box = useRef<HTMLDivElement>(null);
@@ -25,11 +33,11 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
     o.observe(box.current!);
     return () => o.disconnect();
   }, []);
-  const ticks = axis(Math.max(...days.map((d) => d.clicks)));
+  const ticks = axis(Math.max(...days.map((d) => d.value)), unit);
   const top = ticks[ticks.length - 1];
   const x = (i: number) => PAD.left + (days.length === 1 ? 0.5 : i / (days.length - 1)) * (W - PAD.left - PAD.right);
   const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom);
-  const line = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.clicks).toFixed(1)}`).join("");
+  const line = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join("");
   const every = Math.max(1, Math.ceil(days.length / Math.max(2, Math.floor(W / 110))));
   const current = at === null ? null : days[at];
 
@@ -40,7 +48,7 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
         className="relative rounded-lg"
         tabIndex={0}
         role="group"
-        aria-label="Clicks per day. Use the left and right arrow keys to read each day."
+        aria-label={`${name} per day. Use the left and right arrow keys to read each day.`}
         onKeyDown={(e) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
@@ -59,7 +67,7 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
             <g key={t}>
               <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#262039" />
               <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" fontSize="12" fill="#a9a4bd" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {t.toLocaleString("en-IN")}
+                {unit === "usd" && ticks[1] >= 1 ? `$${t}` : show(t, unit)}
               </text>
             </g>
           ))}
@@ -73,7 +81,7 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
           {at !== null && (
             <>
               <line x1={x(at)} x2={x(at)} y1={PAD.top} y2={y(0)} stroke="#a9a4bd" />
-              <circle cx={x(at)} cy={y(days[at].clicks)} r="5" fill="#2f8cff" stroke="#0e0c16" strokeWidth="2" />
+              <circle cx={x(at)} cy={y(days[at].value)} r="5" fill="#2f8cff" stroke="#0e0c16" strokeWidth="2" />
             </>
           )}
         </svg>
@@ -83,13 +91,13 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
             style={{ left: `${(x(at) / W) * 100}%`, transform: `translateX(${at > days.length / 2 ? "calc(-100% - 10px)" : "10px"})` }}
           >
             <span className="font-semibold">
-              {current.clicks.toLocaleString("en-IN")} {current.clicks === 1 ? "click" : "clicks"}
+              {show(current.value, unit)} {unit === "clicks" && (current.value === 1 ? "click" : "clicks")}
             </span>
             <span className="block text-xs text-mist">{label(current.day)}</span>
           </div>
         )}
         <p className="sr-only" role="status">
-          {current && `${label(current.day)}: ${current.clicks} clicks`}
+          {current && `${label(current.day)}: ${show(current.value, unit)}${unit === "clicks" ? " clicks" : ""}`}
         </p>
       </div>
       <details className="mt-3 text-sm">
@@ -98,14 +106,14 @@ export function DailyClicks({ days }: { days: { day: string; clicks: number }[] 
           <thead className="text-mist">
             <tr>
               <th className="py-1 font-semibold">Day</th>
-              <th className="py-1 text-right font-semibold">Clicks</th>
+              <th className="py-1 text-right font-semibold">{name}</th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
             {[...days].reverse().map((d) => (
               <tr key={d.day} className="border-t border-line/60">
                 <td className="py-1">{label(d.day)}</td>
-                <td className="py-1 text-right">{d.clicks.toLocaleString("en-IN")}</td>
+                <td className="py-1 text-right">{show(d.value, unit)}</td>
               </tr>
             ))}
           </tbody>
